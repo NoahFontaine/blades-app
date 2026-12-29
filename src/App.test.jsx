@@ -4,7 +4,7 @@ import { Notifications, notifications } from "@mantine/notifications";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as firebaseAuth from "firebase/auth";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { ApiError } from "./api/client";
 import * as api from "./api";
@@ -328,7 +328,7 @@ describe("workouts", () => {
     expect(api.deleteWorkout).toHaveBeenLastCalledWith("w1");
   });
 
-  async function fillForm({ hours, minutes, distance }) {
+  async function fillForm({ hours, minutes, distance, date = "2025-03-09" }) {
     await userEvent.click(await screen.findByRole("button", { name: "New Workout" }));
     const dialog = await screen.findByRole("dialog");
     const pick = async (label, option) => {
@@ -342,7 +342,10 @@ describe("workouts", () => {
     const [hh, mm] = within(dialog).getAllByRole("spinbutton");
     await userEvent.type(hh, hours);
     await userEvent.type(mm, minutes);
-    await userEvent.type(within(dialog).getByLabelText("Date"), "2025-03-09{Enter}");
+    if (date) {
+      await userEvent.clear(within(dialog).getByLabelText("Date"));
+      await userEvent.type(within(dialog).getByLabelText("Date"), `${date}{Enter}`);
+    }
     return dialog;
   }
 
@@ -371,6 +374,76 @@ describe("workouts", () => {
       client_id: first.client_id,
     });
     expect(first.client_id).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  describe("the date of a new workout", () => {
+    const setClock = (time) => vi.setSystemTime(new Date(time));
+    beforeEach(() => vi.useFakeTimers({ toFake: ["Date"] }));
+    afterEach(() => vi.useRealTimers());
+
+    const openForm = async () => {
+      await userEvent.click(await screen.findByRole("button", { name: "New Workout" }));
+      return within(await screen.findByRole("dialog")).getByLabelText("Date");
+    };
+    const closeForm = async () => {
+      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    };
+
+    it.each([
+      ["America/Los_Angeles", "2025-03-10T06:59:00Z", "2025-03-09"],
+      ["America/Los_Angeles", "2025-03-10T07:01:00Z", "2025-03-10"],
+      ["Pacific/Auckland", "2025-03-09T10:59:00Z", "2025-03-09"],
+      ["Pacific/Auckland", "2025-03-09T11:01:00Z", "2025-03-10"],
+    ])("is today in %s at %s", async (zone, time, expected) => {
+      vi.stubEnv("TZ", zone);
+      setClock(time);
+      await openWorkouts();
+      expect(await openForm()).toHaveValue(expected);
+    });
+
+    it("moves on overnight, unless the user picked or cleared it", async () => {
+      vi.stubEnv("TZ", "America/New_York");
+      setClock("2025-03-10T22:00:00-04:00");
+      await openWorkouts();
+      expect(await openForm()).toHaveValue("2025-03-10");
+      await closeForm();
+      setClock("2025-03-11T08:00:00-04:00");
+      let input = await openForm();
+      expect(input).toHaveValue("2025-03-11");
+
+      await userEvent.clear(input);
+      await userEvent.type(input, "2025-03-08{Enter}");
+      await closeForm();
+      setClock("2025-03-12T08:00:00-04:00");
+      input = await openForm();
+      expect(input).toHaveValue("2025-03-08");
+
+      await userEvent.clear(input);
+      await closeForm();
+      expect(await openForm()).toHaveValue("");
+    });
+
+    it("retries the same workout the next day, then starts at today again", async () => {
+      vi.stubEnv("TZ", "America/New_York");
+      setClock("2025-03-10T22:00:00-04:00");
+      await openWorkouts();
+      const dialog = await fillForm({ hours: "01", minutes: "00", date: null });
+      api.createWorkout.mockRejectedValueOnce(new ApiError("Lost the connection"));
+      await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+      await within(dialog).findByText(/Lost the connection/);
+      await closeForm();
+
+      setClock("2025-03-11T08:00:00-04:00");
+      expect(await openForm()).toHaveValue("2025-03-10");
+      api.createWorkout.mockResolvedValueOnce(workout());
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      const [[first], [second]] = api.createWorkout.mock.calls;
+      expect(first.date).toBe("2025-03-10");
+      expect(second).toEqual(first);
+      expect(await openForm()).toHaveValue("2025-03-11");
+    });
   });
 
   it("can't close the form while it is saving", async () => {

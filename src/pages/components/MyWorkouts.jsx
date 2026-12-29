@@ -14,7 +14,7 @@ import {
 } from "@mantine/core";
 import { DateInput, TimePicker } from "@mantine/dates";
 import { createWorkout, deleteWorkout } from "../../api";
-import { sortByDateDesc } from "../../lib/dates";
+import { sortByDateDesc, toPlainDate } from "../../lib/dates";
 import { notifyError } from "../../lib/notify";
 import { useClientId } from "../../lib/useClientId";
 import { squadColor } from "../../lib/squads";
@@ -32,7 +32,9 @@ export default function MyWorkouts() {
   const [distance, setDistance] = useState("");
   const [type, setType] = useState("");
   const [sport, setSport] = useState("");
-  const [date, setDate] = useState(null);
+  const [today, setToday] = useState(null); // as of when the form was opened
+  const [pickedDate, setPickedDate] = useState(undefined); // undefined until the user chooses or clears it
+  const date = pickedDate === undefined ? today : pickedDate;
   const [intensity, setIntensity] = useState("");
   const [durationTime, setDurationTime] = useState("");
   const [opened, setOpened] = useState(false);
@@ -49,6 +51,11 @@ export default function MyWorkouts() {
     return hh * 60 + mm;
   })();
 
+  function openModal() {
+    setToday(toPlainDate(new Date()));
+    setOpened(true);
+  }
+
   function closeModal() {
     if (submitting) return;
     setOpened(false);
@@ -58,6 +65,8 @@ export default function MyWorkouts() {
   async function handleSave() {
     setSubmitting(true);
     setSaveError(null);
+    // Trying again another day must send the same workout, or it could be saved twice.
+    setPickedDate(date);
     try {
       const body = {
         date, // DateInput gives a plain YYYY-MM-DD string
@@ -74,7 +83,7 @@ export default function MyWorkouts() {
       setDistance("");
       setSport("");
       setType("");
-      setDate(null);
+      setPickedDate(undefined);
       setIntensity("");
       setDurationTime("");
       setNotes("");
@@ -104,7 +113,7 @@ export default function MyWorkouts() {
   return (
     <Stack>
       <Group justify="flex-end">
-        <Button onClick={() => setOpened(true)} variant="light" disabled={loading || !!error}>
+        <Button onClick={openModal} variant="light" disabled={loading || !!error}>
           New Workout
         </Button>
       </Group>
@@ -204,7 +213,7 @@ export default function MyWorkouts() {
           <DateInput
             label="Date"
             value={date}
-            onChange={setDate}
+            onChange={setPickedDate}
             placeholder="Pick date"
             valueFormat="YYYY-MM-DD"
             clearable
