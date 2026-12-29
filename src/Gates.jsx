@@ -4,6 +4,7 @@ import { Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "./authContext";
 import { pendingCallbackPath } from "./lib/providerCallback";
 import JoinClub from "./pages/JoinClub";
+import Welcome from "./pages/Welcome";
 import { useProfile } from "./profileContext";
 
 function LoadingScreen() {
@@ -53,6 +54,8 @@ export function RequireAuth({ children }) {
   if (status === "error") return <RetryScreen />;
   if (status === "loading") return <LoadingScreen />;
   if (!profile.member) return <JoinClub />;
+  // Not when it is missing, which means that the API is older than this app
+  if (profile.squad_chosen === false) return <Welcome />;
   return children;
 }
 

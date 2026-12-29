@@ -757,6 +757,70 @@ describe("fitness callback", () => {
   });
 });
 
+describe("welcome screen", () => {
+  const newcomer = (over) => profile({ squad: null, squad_chosen: false, ...over });
+  async function arrive(as, path = "/home") {
+    api.putMe.mockResolvedValue(as);
+    open(path);
+    emit(fbUser());
+    await screen.findByRole("heading", { name: "Welcome to Blades, Sam" });
+  }
+  const start = () => screen.getByRole("button", { name: "Get started" });
+
+  it("follows the invite code, saves the squad, then opens the wanted page", async () => {
+    api.putMe.mockResolvedValue(newcomer({ member: false }));
+    api.joinClub.mockResolvedValue(newcomer());
+    api.patchMe.mockResolvedValue(profile({ squad: "W2", squad_chosen: true }));
+    open("/workouts");
+    emit(fbUser());
+    await userEvent.type(await screen.findByLabelText("Invite code"), "ABCDE-FGHJK");
+    await userEvent.click(screen.getByRole("button", { name: "Join" }));
+    await screen.findByRole("heading", { name: "Welcome to Blades, Sam" });
+    expect(api.listWorkouts).not.toHaveBeenCalled();
+    expect(start()).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "W2" }));
+    expect(api.patchMe).not.toHaveBeenCalled();
+    await userEvent.click(start());
+    expect(api.patchMe).toHaveBeenCalledWith({ squad: "W2" });
+    expect(await screen.findByRole("tab", { name: "Team Workouts" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/workouts");
+  });
+
+  it("accepts having no squad", async () => {
+    api.patchMe.mockResolvedValue(newcomer({ squad_chosen: true }));
+    await arrive(newcomer());
+    await userEvent.click(screen.getByRole("button", { name: "No squad for now" }));
+    await userEvent.click(start());
+    expect(api.patchMe).toHaveBeenCalledWith({ squad: null });
+    expect(await screen.findByText(/Choose where to go/)).toBeInTheDocument();
+  });
+
+  it("stays, with the choice and the reason, when saving fails", async () => {
+    api.patchMe.mockRejectedValue(new ApiError("Server trouble", 500));
+    await arrive(newcomer());
+    await userEvent.click(screen.getByRole("button", { name: "M3" }));
+    await userEvent.click(start());
+    expect(await screen.findByRole("alert")).toHaveTextContent("Server trouble");
+    expect(screen.getByRole("button", { name: "M3" })).toHaveAttribute("aria-pressed", "true");
+    expect(start()).toBeEnabled();
+  });
+
+  it("tells coaches that they see every squad", async () => {
+    await arrive(newcomer({ role: "coach" }));
+    expect(screen.getByText(/you can see every squad/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["has answered with no squad", { squad: null, squad_chosen: true }],
+    ["uses an API from before the welcome screen", { squad: null }],
+  ])("isn't shown to someone who %s", async (_who, over) => {
+    api.putMe.mockResolvedValue(profile(over));
+    open("/home");
+    emit(fbUser());
+    expect(await screen.findByText(/Choose where to go/)).toBeInTheDocument();
+  });
+});
+
 describe("club membership", () => {
   const outsider = (over) => profile({ member: false, squad: null, ...over });
 
