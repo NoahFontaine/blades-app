@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import { useState } from "react";
 import {
   Paper,
   Title,
@@ -18,22 +18,30 @@ import {
 import { useForm } from "@mantine/form";
 import {
   IconBrandGoogle,
+  IconBrandWindows,
   IconMail,
   IconUser,
   IconLock,
   IconAlertCircle,
   IconCheck,
 } from "@tabler/icons-react";
-import { useAuth } from "../Auth";
-import { useNavigate } from "react-router-dom";
+import { useAuth } from "../authContext";
+import { notifyError, notifySuccess } from "../lib/notify";
 
 export default function SignOn() {
-  const { signinWithGoogle, signinWithEmail, signupWithEmail, sendResetEmail } =
-    useAuth();
-  const navigate = useNavigate();
+  const {
+    redirectError,
+    clearRedirectError,
+    signinWith,
+    signinWithEmail,
+    signupWithEmail,
+    sendResetEmail,
+  } = useAuth();
   const [mode, setMode] = useState("signin"); // signin | signup | reset
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState(null);
+  const shownNotice =
+    notice || (redirectError ? { type: "error", message: redirectError.message } : null);
 
   const form = useForm({
     initialValues: { name: "", email: "", password: "", remember: true },
@@ -45,58 +53,52 @@ export default function SignOn() {
     },
   });
 
-  function showNotice(type, message) {
-    setNotice({ type, message });
-    setTimeout(() => setNotice(null), 6000);
+  function clearNotice() {
+    setNotice(null);
+    clearRedirectError();
   }
 
-  async function handleGoogle() {
+  function changeMode(next) {
+    clearNotice();
+    form.clearErrors();
+    setMode(next);
+  }
+
+  // After a successful sign-in the /signin route itself moves the user to /home.
+  async function run(action) {
+    clearNotice();
     setLoading(true);
     try {
-      await signinWithGoogle();
-      navigate("/home", { replace: true });
+      await action();
     } catch (err) {
-      showNotice("error", err.message || "Google sign-in failed.");
+      setNotice({ type: "error", message: err.message });
     } finally {
       setLoading(false);
     }
   }
 
-  async function handleSubmit(values) {
-    setLoading(true);
-    try {
+  function handleSubmit({ name, email, password }) {
+    return run(async () => {
       if (mode === "signin") {
-        await signinWithEmail(values.email, values.password);
+        await signinWithEmail(email, password);
       } else if (mode === "signup") {
-        await signupWithEmail(values.email, values.password);
-        // Optionally use updateProfile to set displayName if you captured name
+        const { verificationSent } = await signupWithEmail(name.trim(), email, password);
+        if (verificationSent) {
+          notifySuccess(`Account created. We sent a verification link to ${email}.`);
+        } else {
+          notifyError("Verification email not sent", {
+            message: "Your account was created. Open your profile to send the email again.",
+          });
+        }
+      } else {
+        await sendResetEmail(email);
+        changeMode("signin");
+        setNotice({
+          type: "success",
+          message: "If that address has an account, a password reset email is on its way.",
+        });
       }
-      navigate("/home", { replace: true });
-    } catch (err) {
-      console.error(err);
-      const code = err?.code || "";
-      if (code.includes("wrong-password") || code.includes("user-not-found"))
-        showNotice("error", "Invalid email or password.");
-      else if (code.includes("email-already-in-use"))
-        showNotice("error", "Email already in use.");
-      else showNotice("error", "Authentication failed.");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function handleReset(values) {
-    setLoading(true);
-    try {
-      await sendResetEmail(values.email);
-      showNotice("success", "Password reset email sent. Check your inbox.");
-      setMode("signin");
-    } catch (err) {
-      console.error(err);
-      showNotice("error", "Unable to send reset email.");
-    } finally {
-      setLoading(false);
-    }
+    });
   }
 
   return (
@@ -133,39 +135,43 @@ export default function SignOn() {
             Access BLADES
           </Text>
 
-          {notice && (
+          {shownNotice && (
             <Notification
               icon={
-                notice.type === "error" ? <IconAlertCircle /> : <IconCheck />
+                shownNotice.type === "error" ? <IconAlertCircle /> : <IconCheck />
               }
-              color={notice.type === "error" ? "red" : "teal"}
+              color={shownNotice.type === "error" ? "red" : "teal"}
+              withBorder
+              onClose={clearNotice}
+              closeButtonProps={{ "aria-label": "Dismiss" }}
+              role={shownNotice.type === "error" ? "alert" : "status"}
             >
-              {notice.message}
+              {shownNotice.message}
             </Notification>
           )}
 
-          {/* FIX: leftIcon -> leftSection */}
           <Button
             leftSection={<IconBrandGoogle size={18} />}
             variant="outline"
             radius="md"
-            onClick={handleGoogle}
+            onClick={() => run(() => signinWith("Google"))}
             fullWidth
           >
             Continue with Google
           </Button>
+          <Button
+            leftSection={<IconBrandWindows size={18} />}
+            variant="outline"
+            radius="md"
+            onClick={() => run(() => signinWith("Microsoft"))}
+            fullWidth
+          >
+            Continue with Microsoft
+          </Button>
 
           <Divider label="Or" labelPosition="center" />
 
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const values = form.values;
-              if (mode === "reset") return handleReset(values);
-              const validation = form.validate();
-              if (Object.keys(validation.errors).length === 0) handleSubmit(values);
-            }}
-          >
+          <form onSubmit={form.onSubmit(handleSubmit)} noValidate>
             <Stack>
               {mode === "signup" && (
                 <TextInput
@@ -200,11 +206,10 @@ export default function SignOn() {
                     label="Remember me"
                     {...form.getInputProps("remember", { type: "checkbox" })}
                   />
-                  {/* FIX: remove compact, optionally set size */}
                   <Button
                     variant="subtle"
                     size="xs"
-                    onClick={() => setMode("reset")}
+                    onClick={() => changeMode("reset")}
                   >
                     Forgot password?
                   </Button>
@@ -226,7 +231,7 @@ export default function SignOn() {
                     <Button
                       variant="subtle"
                       size="xs"
-                      onClick={() => setMode("signup")}
+                      onClick={() => changeMode("signup")}
                     >
                       Sign up
                     </Button>
@@ -237,7 +242,7 @@ export default function SignOn() {
                     <Button
                       variant="subtle"
                       size="xs"
-                      onClick={() => setMode("signin")}
+                      onClick={() => changeMode("signin")}
                     >
                       Sign in
                     </Button>
@@ -246,7 +251,7 @@ export default function SignOn() {
                   <Button
                     variant="subtle"
                     size="xs"
-                    onClick={() => setMode("signin")}
+                    onClick={() => changeMode("signin")}
                   >
                     Back to sign in
                   </Button>

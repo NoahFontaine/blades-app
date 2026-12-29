@@ -1,5 +1,6 @@
 import { Card, Title, Group, Text, SimpleGrid, Badge, Stack, Divider } from "@mantine/core";
 import { useMemo } from "react";
+import { parsePlainDate } from "../../../lib/dates";
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Legend, LineChart, Line, Cell } from "recharts";
 
 const INTENSITY_ORDER = ["Very Low", "Low", "Medium", "High", "Very High"]; // match MyStats ordering
@@ -22,13 +23,21 @@ const SPORT_COLORS = {
 
 const ALL_SPORTS = Object.keys(SPORT_COLORS);
 
-function memberLabel(u) {
-	if (!u) return "Unknown";
-	if (typeof u === "string") return u;
-	if (typeof u === "object") {
-		return u.name || u.username || u.email || "Unknown";
-	}
-	return "Unknown";
+/** Member id -> name. Names may repeat, so later namesakes get a number. */
+function memberLabels(workouts) {
+	const names = new Map();
+	workouts.forEach(w => {
+		if (w?.user) names.set(w.user.id, w.user.name || "Unknown");
+	});
+	const seen = new Map();
+	const labels = {};
+	[...names.keys()].sort().forEach(id => {
+		const name = names.get(id);
+		const count = (seen.get(name) || 0) + 1;
+		seen.set(name, count);
+		labels[id] = count > 1 ? `${name} (${count})` : name;
+	});
+	return labels;
 }
 
 export default function TeamStats({ workouts }) {
@@ -43,36 +52,33 @@ export default function TeamStats({ workouts }) {
 		sportStackData,
 		weeklySeries,
 		members,
+		labels,
 	} = useMemo(() => {
-		const perMember = {}; // name -> { minutes, distance, workouts }
-		const perMemberIntensity = {}; // name -> intensity -> minutes
-		const perMemberSport = {}; // name -> sport -> minutes
-		const dates = [];
+		const perMember = {}; // member id -> { minutes, distance, workouts }
+		const perMemberIntensity = {}; // member id -> intensity -> minutes
+		const perMemberSport = {}; // member id -> sport -> minutes
+		const labels = memberLabels(workouts || []);
 
 		(workouts || []).forEach(w => {
-			if (!w) return;
-			const label = memberLabel(w.user);
-			perMember[label] = perMember[label] || { minutes: 0, distance: 0, workouts: 0 };
-			perMemberIntensity[label] = perMemberIntensity[label] || Object.fromEntries(INTENSITY_ORDER.map(i => [i, 0]));
-			perMemberSport[label] = perMemberSport[label] || Object.fromEntries(ALL_SPORTS.map(s => [s, 0]));
+			if (!w?.user) return;
+			const id = w.user.id;
+			perMember[id] = perMember[id] || { minutes: 0, distance: 0, workouts: 0 };
+			perMemberIntensity[id] = perMemberIntensity[id] || Object.fromEntries(INTENSITY_ORDER.map(i => [i, 0]));
+			perMemberSport[id] = perMemberSport[id] || Object.fromEntries(ALL_SPORTS.map(s => [s, 0]));
 			const mins = Number(w.duration) || 0;
 			const dist = Number(w.distance) || 0;
 			const intensity = INTENSITY_ORDER.find(i => i.toLowerCase() === (w.intensity||"").toLowerCase()) || null;
 			const sport = ALL_SPORTS.includes(w.sport) ? w.sport : "OTHER";
 			if (mins > 0) {
-				perMember[label].minutes += mins;
-				perMember[label].workouts += 1;
-				if (intensity) perMemberIntensity[label][intensity] += mins;
-				perMemberSport[label][sport] += mins;
+				perMember[id].minutes += mins;
+				perMember[id].workouts += 1;
+				if (intensity) perMemberIntensity[id][intensity] += mins;
+				perMemberSport[id][sport] += mins;
 			}
-			if (dist > 0) perMember[label].distance += dist;
-			if (w.date) {
-				const d = new Date(w.date);
-				if (!isNaN(d)) dates.push(d);
-			}
+			if (dist > 0) perMember[id].distance += dist;
 		});
 
-		const members = Object.keys(perMember).sort();
+		const members = Object.keys(perMember).sort((a, b) => labels[a].localeCompare(labels[b]));
 		const totalMinutes = members.reduce((s,m)=> s + perMember[m].minutes, 0);
 		const totalDistanceM = members.reduce((s,m)=> s + perMember[m].distance, 0);
 		const workoutCount = members.reduce((s,m)=> s + perMember[m].workouts, 0);
@@ -83,7 +89,7 @@ export default function TeamStats({ workouts }) {
 
 		// Intensity stacked bar data per member
 		const intensityStackData = members.map(m => {
-			const row = { member: m };
+			const row = { member: labels[m] };
 			INTENSITY_ORDER.forEach(inten => {
 				row[inten] = +(perMemberIntensity[m][inten]/60).toFixed(2);
 				row[inten+"_m"] = perMemberIntensity[m][inten];
@@ -94,7 +100,7 @@ export default function TeamStats({ workouts }) {
 
 		// Sport stacked bar data per member
 		const sportStackData = members.map(m => {
-			const row = { member: m };
+			const row = { member: labels[m] };
 			ALL_SPORTS.forEach(s => {
 				row[s] = +(perMemberSport[m][s]/60).toFixed(2);
 				row[s+"_m"] = perMemberSport[m][s];
@@ -117,11 +123,10 @@ export default function TeamStats({ workouts }) {
 			const row = { week: label };
 			members.forEach(m=> row[m]=0);
 			(workouts||[]).forEach(w=>{
-				if(!w?.date) return; const d=new Date(w.date); if(isNaN(d)) return;
+				const d=parsePlainDate(w?.date); if(!d || !w.user) return;
 				if (d>=ws && d<we) {
 					const mins = Number(w.duration)||0; if(mins<=0) return;
-					const mlabel = memberLabel(w.user);
-					if (row.hasOwnProperty(mlabel)) row[mlabel] += +(mins/60).toFixed(2);
+					row[w.user.id] += +(mins/60).toFixed(2);
 				}
 			});
 			weeks.push(row);
@@ -138,6 +143,7 @@ export default function TeamStats({ workouts }) {
 			sportStackData,
 			weeklySeries: weeks,
 			members,
+			labels,
 		};
 	}, [workouts]);
 
@@ -217,7 +223,7 @@ export default function TeamStats({ workouts }) {
 						<Tooltip />
 						<Legend />
 						{members.map((m,i)=> (
-							<Line key={m} type="monotone" dataKey={m} stroke={memberColor(m,i)} strokeWidth={2} dot={false} />
+							<Line key={m} type="monotone" dataKey={m} name={labels[m]} stroke={memberColor(i)} strokeWidth={2} dot={false} />
 						))}
 					</LineChart>
 				</ChartWrapper>
@@ -226,12 +232,12 @@ export default function TeamStats({ workouts }) {
 	);
 }
 
-function memberColor(name, idx) {
-	const palette = ["#4c6ef5","#228be6","#12b886","#fab005","#fd7e14","#fa5252","#7048e8","#868e96"]; 
+function memberColor(idx) {
+	const palette = ["#4c6ef5","#228be6","#12b886","#fab005","#fd7e14","#fa5252","#7048e8","#868e96"];
 	return palette[idx % palette.length];
 }
 
-function MemberIntensityTooltip({ active, payload, label }) {
+function MemberIntensityTooltip({ active, payload }) {
 	if (!active || !payload || payload.length===0) return null;
 	const row = payload[0].payload;
 	const total = INTENSITY_ORDER.reduce((s,i)=> s + (row[i+"_m"] || row[i]*60 || 0), 0);

@@ -7,14 +7,14 @@ import {
   Avatar,
   Divider,
   Image,
-  Button,
-  Group,
-  Text,
   rem,
-  Modal,
 } from "@mantine/core";
-import { IconLogout, IconUser } from "@tabler/icons-react";
+import { IconLogout, IconUser, IconUsers } from "@tabler/icons-react";
 import { useNavigate } from "react-router-dom";
+import { useAuth } from "../../../authContext";
+import { useProfile } from "../../../profileContext";
+import ManageMembers from "./ManageMembers";
+import ProfileModal from "./ProfileModal";
 
 function initialsFromUser(u) {
   const name = u?.name?.trim();
@@ -26,7 +26,7 @@ function initialsFromUser(u) {
   const email = u?.email;
   if (email) {
     const handle = email.split("@")[0];
-    const parts = handle.split(/[\.\-_]+/).filter(Boolean);
+    const parts = handle.split(/[.\-_]+/).filter(Boolean);
     if (parts.length === 0) return "?";
     if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
     return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
@@ -34,19 +34,14 @@ function initialsFromUser(u) {
   return "?";
 }
 
-export default function TopBar({
-  user,
-  signout,
-  role,
-  roleOptions = [],
-  onRoleChange,
-  showRoleSelector = true,
-  logoSize = 108,
-}) {
+export default function TopBar({ logoSize = 108 }) {
   const navigate = useNavigate();
   const theme = useMantineTheme();
   const [profileOpen, setProfileOpen] = useState(false);
-  const initials = initialsFromUser(user);
+  const [membersOpen, setMembersOpen] = useState(false);
+  const { signout } = useAuth();
+  const { profile, isCoach } = useProfile();
+  const initials = initialsFromUser(profile);
 
   return (
     <>
@@ -85,6 +80,7 @@ export default function TopBar({
         <Menu width={190} position="left-end" radius="lg" shadow="sm" withinPortal>
           <Menu.Target>
             <UnstyledButton
+              aria-label="Account menu"
               style={{
                 display: "flex",
                 alignItems: "center",
@@ -120,13 +116,19 @@ export default function TopBar({
             >
               Profile
             </Menu.Item>
+            {isCoach && (
+              <Menu.Item
+                leftSection={<IconUsers size={16} />}
+                onClick={() => setMembersOpen(true)}
+              >
+                Manage members
+              </Menu.Item>
+            )}
             <Divider />
             <Menu.Item
               color="red"
               leftSection={<IconLogout size={16} />}
-              onClick={async () => {
-                await signout();
-              }}
+              onClick={signout}
             >
               Sign out
             </Menu.Item>
@@ -134,77 +136,12 @@ export default function TopBar({
         </Menu>
       </Box>
 
-      {/* Profile modal */}
-      <Modal
+      <ProfileModal
         opened={profileOpen}
         onClose={() => setProfileOpen(false)}
-        title="Profile"
-        centered
-        radius="lg"
-        size={580}
-      >
-        <Group align="center" mb="md" gap="sm" wrap="nowrap">
-          <Avatar
-            radius="xl"
-            size={56}
-            color="teal"
-            style={{ fontSize: rem(20), fontWeight: 600 }}
-          >
-            {initials}
-          </Avatar>
-          <Box style={{ flex: 1 }}>
-            <Text fw={600}>{user?.name || "No display name"}</Text>
-            <Text size="sm" c="dimmed">
-              {user?.email || "No email"}
-            </Text>
-            {showRoleSelector && roleOptions?.length > 0 && (
-              <Group gap={6} mt={8} wrap="nowrap">
-                {roleOptions.map((r) => {
-                  const active = (r === "None" && role == null) || role === r;
-                  return (
-                    <Button
-                      key={r}
-                      size="compact-xs"
-                      radius="xl"
-                      variant={active ? "filled" : "outline"}
-                      color={
-                        r.startsWith("M")
-                          ? "teal"
-                          : r.startsWith("W")
-                          ? "blue"
-                          : r === "Coach"
-                          ? "grape"
-                          : "gray"
-                      }
-                      px={10}
-                      onClick={() => onRoleChange && onRoleChange(r)}
-                      style={{
-                        fontSize: 10,
-                        fontWeight: 600,
-                        height: 26,
-                        minWidth: 40,
-                      }}
-                    >
-                      {r}
-                    </Button>
-                  );
-                })}
-              </Group>
-            )}
-          </Box>
-        </Group>
-        <Button
-          variant="light"
-          color="red"
-          fullWidth
-          onClick={async () => {
-            await signout();
-            setProfileOpen(false);
-          }}
-        >
-          Sign out
-        </Button>
-      </Modal>
+        initials={initials}
+      />
+      {isCoach && <ManageMembers opened={membersOpen} onClose={() => setMembersOpen(false)} />}
     </>
   );
 }

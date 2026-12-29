@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import {
   Button,
   Stack,
@@ -9,39 +9,35 @@ import {
   Select,
   NumberInput,
   Textarea,
+  Text,
+  Loader,
 } from "@mantine/core";
 import { DateInput, TimePicker } from "@mantine/dates";
-import { addWorkout } from "../functions/workoutFunctions";
+import { createWorkout, deleteWorkout } from "../../api";
+import { sortByDateDesc } from "../../lib/dates";
+import { notifyError } from "../../lib/notify";
+import { squadColor } from "../../lib/squads";
+import { useProfile } from "../../profileContext";
+import LoadError from "./LoadError";
 import MyPastWorkouts from "./myWorkoutComponents/MyPastWorkouts";
 import MyStats from "./myWorkoutComponents/MyStats";
+import { useWorkouts } from "./useWorkouts";
 
-const API_BASE = import.meta.env.VITE_API_BASE
+const LIMIT = 1000; // the API's maximum
 
-export default function MyWorkouts({ signInUser, role }) {
+export default function MyWorkouts() {
+  const { profile } = useProfile();
+  const { workouts, loading, error, setWorkouts, retry } = useWorkouts("me", profile.id, LIMIT);
   const [distance, setDistance] = useState("");
   const [type, setType] = useState("");
   const [sport, setSport] = useState("");
   const [date, setDate] = useState(null);
   const [intensity, setIntensity] = useState("");
   const [durationTime, setDurationTime] = useState("");
-  const [workouts, setWorkouts] = useState([]);
   const [opened, setOpened] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [saveError, setSaveError] = useState(null);
   const [notes, setNotes] = useState("");
-
-  const loadWorkouts = async () => {
-    try {
-      const res = await fetch(`${API_BASE}/workouts`);
-      const data = await res.json();
-      setWorkouts(Array.isArray(data) ? data : []);
-    } catch {
-      /* ignore */
-    }
-  };
-
-  useEffect(() => {
-    loadWorkouts();
-  }, []);
 
   // Convert durationTime (string) -> minutes (number)
   const durationMinutes = (() => {
@@ -51,40 +47,66 @@ export default function MyWorkouts({ signInUser, role }) {
     return hh * 60 + mm;
   })();
 
-  const handleSave = () =>
-    addWorkout({
-      signInUser,
-      distance,
-      date,
-      sport,
-      type,
-      duration: durationMinutes,
-      intensity,
-      role,
-      notes,
-      setDistance,
-      setDate,
-      setSport,
-      setType,
-      setDuration: () => setDurationTime(null),
-      setIntensity,
-      setNotes,
-      setSubmitting,
-      loadWorkouts,
-      closeModal: () => setOpened(false),
-    });
+  function closeModal() {
+    setOpened(false);
+    setSaveError(null);
+  }
+
+  async function handleSave() {
+    setSubmitting(true);
+    setSaveError(null);
+    try {
+      const saved = await createWorkout({
+        date, // DateInput gives a plain YYYY-MM-DD string
+        sport,
+        type,
+        duration: durationMinutes,
+        intensity,
+        distance: distance === "" ? null : Number(distance),
+        notes: notes.trim() || null,
+      });
+      setWorkouts((prev) => sortByDateDesc([saved, ...prev]));
+      setDistance("");
+      setSport("");
+      setType("");
+      setDate(null);
+      setIntensity("");
+      setDurationTime("");
+      setNotes("");
+      closeModal();
+    } catch (err) {
+      setSaveError(err.message);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  /** Resolves to whether the workout was deleted. */
+  async function handleDelete(workout) {
+    try {
+      await deleteWorkout(workout.id);
+    } catch (err) {
+      if (err.status !== 404) {
+        notifyError("Couldn't delete the workout", err);
+        return false;
+      }
+      // Already deleted, for example in another tab.
+    }
+    setWorkouts((prev) => prev.filter((w) => w.id !== workout.id));
+    return true;
+  }
 
   return (
     <Stack>
       <Group justify="flex-end">
-        <Button onClick={() => setOpened(true)} variant="light">
+        <Button onClick={() => setOpened(true)} variant="light" disabled={loading || !!error}>
           New Workout
         </Button>
       </Group>
 
       <Modal
         opened={opened}
-        onClose={() => setOpened(false)}
+        onClose={closeModal}
         title={
           <Group gap="sm">
             <Title order={4} style={{ margin: 0 }}>
@@ -93,17 +115,9 @@ export default function MyWorkouts({ signInUser, role }) {
             <Badge
               variant="light"
               radius="xl"
-              color={
-                role?.startsWith("M")
-                  ? "teal"
-                  : role?.startsWith("W")
-                  ? "blue"
-                  : role === "Coach"
-                  ? "grape"
-                  : "gray"
-              }
+              color={squadColor(profile.squad)}
             >
-              {role && role !== "None" ? role : "No squad"}
+              {profile.squad || "No squad"}
             </Badge>
           </Group>
         }
@@ -172,6 +186,7 @@ export default function MyWorkouts({ signInUser, role }) {
             value={distance}
             onChange={(v) => setDistance(v ? String(v) : "")}
             min={0}
+            allowDecimal={false}
             thousandSeparator=","
           />
           <TimePicker
@@ -197,8 +212,13 @@ export default function MyWorkouts({ signInUser, role }) {
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
           />
+          {saveError && (
+            <Text c="red" size="sm" role="alert">
+              Couldn't save the workout. {saveError}
+            </Text>
+          )}
           <Group justify="flex-end" gap="sm" mt="sm">
-            <Button variant="subtle" onClick={() => setOpened(false)}>
+            <Button variant="subtle" onClick={closeModal}>
               Cancel
             </Button>
             <Button
@@ -219,8 +239,19 @@ export default function MyWorkouts({ signInUser, role }) {
         </Stack>
       </Modal>
 
-      <MyStats workouts={workouts} />
-      <MyPastWorkouts workouts={workouts} />
+      {loading && <Loader size="sm" />}
+      {error && (
+        <LoadError title="Couldn't load your workouts" message={error.message} onRetry={retry} />
+      )}
+      {!loading && !error && (
+        <>
+          {workouts.length === LIMIT && (
+            <Text c="dimmed" size="sm">Showing your latest {LIMIT} workouts only.</Text>
+          )}
+          <MyStats workouts={workouts} />
+          <MyPastWorkouts workouts={workouts} onDelete={handleDelete} />
+        </>
+      )}
     </Stack>
   );
 }

@@ -1,5 +1,6 @@
 import { useMemo } from "react";
-import { Card, Title, Text, Group, Badge, Stack, Loader, Button } from "@mantine/core";
+import { Card, Title, Text, Group, Badge, Stack, Loader } from "@mantine/core";
+import { sortByDateDesc } from "../../../lib/dates";
 
 // Sport meta (emoji + color)
 const SPORT_META = {
@@ -11,12 +12,6 @@ const SPORT_META = {
   OTHER: { color: '#868e96', icon: '⚪' },
 };
 
-function formatDate(d) {
-  if (!d) return '?';
-  const dt = new Date(d);
-  if (isNaN(dt)) return (d || '').toString().slice(0,10);
-  return dt.toISOString().slice(0,10);
-}
 function formatDistance(dist) {
   const n = Number(dist);
   if (isNaN(n) || n <= 0) return null;
@@ -29,27 +24,8 @@ function formatDuration(mins) {
   const h = Math.floor(n/60); const r = n % 60;
   return r ? `${h}h ${r}m` : `${h}h`;
 }
-function deriveUserLabel(u) {
-  if (!u) return 'Unknown';
-  if (typeof u === 'string') return u;
-  if (typeof u === 'object') return u.name || u.username || u.email || 'Unknown';
-  return 'Unknown';
-}
-
-export default function TeamPastWorkouts({
-  workouts = [],
-  role,
-  loading = false,
-  error = null,
-  onRefresh,
-  sort = true,
-}) {
-
-  const sortedWorkouts = useMemo(() => {
-    if (!Array.isArray(workouts)) return [];
-    if (!sort) return workouts;
-    return [...workouts].sort((a,b) => new Date(b.date) - new Date(a.date));
-  }, [workouts, sort]);
+export default function TeamPastWorkouts({ workouts = [], label, loading = false }) {
+  const sortedWorkouts = useMemo(() => sortByDateDesc(workouts), [workouts]);
 
   // Aggregated stats
   const { totalDistance, totalMinutes } = useMemo(() => {
@@ -66,8 +42,7 @@ export default function TeamPastWorkouts({
     ? (totalDistance/1000).toFixed(1)+' km'
     : totalDistance + ' m';
 
-  const showNoRole = !role || role === 'None';
-  const showEmpty = !loading && !error && workoutsCount === 0 && !showNoRole;
+  const showEmpty = !loading && workoutsCount === 0;
 
   return (
     <Card radius="lg" withBorder padding="lg">
@@ -75,33 +50,15 @@ export default function TeamPastWorkouts({
         <div>
           <Title order={2} mb={4}>Team Workouts</Title>
           <Text size="sm" c="dimmed">
-            {showNoRole
-              ? 'Select a squad'
-              : role === 'Coach'
-                ? 'All squads'
-                : `Squad: ${role}`}
+            {label}
           </Text>
         </div>
         <Group gap={8} wrap="nowrap">
           <Badge variant="light" color="teal" radius="sm" size="sm">{workoutsCount} workouts</Badge>
             <Badge variant="light" color="blue" radius="sm" size="sm">{totalHours}h</Badge>
           <Badge variant="light" color="indigo" radius="sm" size="sm">{totalDistanceLabel}</Badge>
-          {onRefresh && (
-            <Button
-              size="compact-xs"
-              variant="subtle"
-              onClick={() => onRefresh()}
-              disabled={loading}
-            >
-              Refresh
-            </Button>
-          )}
         </Group>
       </Group>
-
-      {showNoRole && (
-        <Text c="dimmed" size="sm">Pick a squad in your profile to see team workouts.</Text>
-      )}
 
       {loading && (
         <Group gap={8} align="center" mt="sm">
@@ -110,26 +67,20 @@ export default function TeamPastWorkouts({
         </Group>
       )}
 
-      {error && !loading && (
-        <Text size="sm" c="red" mt="sm">{error}</Text>
-      )}
-
       {showEmpty && (
-        <Text size="sm" c="dimmed" mt="sm">No workouts for this squad yet.</Text>
+        <Text size="sm" c="dimmed" mt="sm">No team workouts yet.</Text>
       )}
 
-      {!loading && !error && workoutsCount > 0 && (
+      {!loading && workoutsCount > 0 && (
         <Stack gap="sm" mt="xs">
-          {sortedWorkouts.map((w, i) => {
+          {sortedWorkouts.map((w) => {
             const sportKey = SPORT_META[w.sport] ? w.sport : 'OTHER';
             const { icon, color } = SPORT_META[sportKey];
-            const date = formatDate(w.date);
             const dLabel = formatDistance(w.distance);
             const durLabel = formatDuration(w.duration);
-            const userLabel = deriveUserLabel(w.user);
             return (
               <Card
-                key={w.id || w._id || i}
+                key={w.id}
                 padding="sm"
                 radius="md"
                 withBorder
@@ -161,10 +112,10 @@ export default function TeamPastWorkouts({
                       {w.intensity && <Badge size="xs" variant="filled" color="gray" radius="sm">{w.intensity}</Badge>}
                     </Group>
                     <Group gap={14} wrap="wrap" c="dimmed" fz={12}>
-                      <Text size="xs">{date}</Text>
+                      <Text size="xs">{w.date}</Text>
                       {dLabel && <Text size="xs">{dLabel}</Text>}
                       {durLabel && <Text size="xs">{durLabel}</Text>}
-                      <Text size="xs">by {userLabel}</Text>
+                      <Text size="xs">by {w.user?.name || 'Unknown'}</Text>
                     </Group>
                   </Stack>
                 </Group>

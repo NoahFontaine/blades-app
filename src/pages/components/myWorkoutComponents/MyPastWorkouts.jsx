@@ -1,4 +1,7 @@
-import { Card, Title, Group, Text, Badge, Stack, Divider, Box, Tooltip } from "@mantine/core";
+import { useState } from "react";
+import { ActionIcon, Button, Card, Title, Group, Modal, Text, Badge, Stack, Divider, Box, Tooltip } from "@mantine/core";
+import { IconTrash } from "@tabler/icons-react";
+import { formatPlainDate, isoWeekInfo, sortByDateDesc } from "../../../lib/dates";
 
 // Sport color + icon (emoji to avoid extra deps)
 const SPORT_META = {
@@ -18,17 +21,6 @@ const INTENSITY_COLORS = {
   'Very High': '#fa5252',
 };
 
-function formatDateHeader(dateStr) {
-  const d = new Date(dateStr);
-  if (isNaN(d)) return dateStr || 'Unknown date';
-  return d.toLocaleDateString(undefined, {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
-}
-
 function formatDistance(dist) {
   if (dist == null || dist === '' || isNaN(Number(dist))) return null;
   const m = Number(dist);
@@ -45,26 +37,6 @@ function formatDuration(mins) {
   return rem ? `${h}h ${rem}m` : `${h}h`;
 }
 
-// ISO week helpers
-function getISOWeekInfo(dateStr) {
-  const d = new Date(dateStr);
-  if (isNaN(d)) return null;
-  // Copy date and set to Thursday of current week per ISO 8601
-  const tmp = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
-  const dayNum = tmp.getUTCDay() || 7; // Monday=1..Sunday=7
-  tmp.setUTCDate(tmp.getUTCDate() + 4 - dayNum);
-  const yearStart = new Date(Date.UTC(tmp.getUTCFullYear(), 0, 1));
-  const week = Math.ceil((((tmp - yearStart) / 86400000) + 1) / 7);
-  // Week start (Monday)
-  const weekStart = new Date(d);
-  const diffToMonday = (weekStart.getDay() + 6) % 7; // 0 if Monday
-  weekStart.setDate(weekStart.getDate() - diffToMonday);
-  weekStart.setHours(0,0,0,0);
-  const weekEnd = new Date(weekStart);
-  weekEnd.setDate(weekEnd.getDate() + 6);
-  return { week, year: tmp.getUTCFullYear(), weekStart, weekEnd };
-}
-
 const WEEK_COLORS = [
   '#4c6ef5',
   '#228be6',
@@ -76,18 +48,27 @@ const WEEK_COLORS = [
   '#868e96',
 ];
 
-export default function MyPastWorkouts({ workouts = [] }) {
-  const sorted = [...workouts].filter(w => w?.date).sort((a, b) => new Date(b.date) - new Date(a.date));
+export default function MyPastWorkouts({ workouts = [], onDelete }) {
+  const [toDelete, setToDelete] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const sorted = sortByDateDesc(workouts.filter(w => w?.date));
 
   // Group by date (YYYY-MM-DD)
   const groups = sorted.reduce((acc, w) => {
-    const key = (w.date || '').slice(0, 10);
-    acc[key] = acc[key] || [];
-    acc[key].push(w);
+    acc[w.date] = acc[w.date] || [];
+    acc[w.date].push(w);
     return acc;
   }, {});
 
-  const orderedKeys = Object.keys(groups).sort((a, b) => new Date(b) - new Date(a));
+  const orderedKeys = Object.keys(groups); // already newest first
+
+  async function confirmDelete() {
+    setDeleting(true);
+    const deleted = await onDelete(toDelete);
+    setDeleting(false);
+    if (deleted) setToDelete(null);
+  }
 
   return (
     <Card withBorder padding="lg" radius="lg">
@@ -97,9 +78,9 @@ export default function MyPastWorkouts({ workouts = [] }) {
       ) : (
         <Stack gap="md">
           {orderedKeys.map(dateKey => {
-            const dateLabel = formatDateHeader(dateKey);
+            const dateLabel = formatPlainDate(dateKey);
             const dayWorkouts = groups[dateKey];
-            const weekInfo = getISOWeekInfo(dateKey);
+            const weekInfo = isoWeekInfo(dateKey);
             let weekBadge = null;
             let weekColor = 'var(--mantine-color-gray-4)';
             if (weekInfo) {
@@ -130,7 +111,7 @@ export default function MyPastWorkouts({ workouts = [] }) {
                     paddingLeft: 12,
                   }}
                 >
-                  {dayWorkouts.map((w, idx) => {
+                  {dayWorkouts.map((w) => {
                     const sportKey = SPORT_META[w.sport] ? w.sport : 'OTHER';
                     const { color, icon } = SPORT_META[sportKey];
                     const distance = formatDistance(w.distance);
@@ -138,7 +119,7 @@ export default function MyPastWorkouts({ workouts = [] }) {
                     const intensity = w.intensity && INTENSITY_COLORS[w.intensity] ? w.intensity : null;
                     return (
                       <Group
-                        key={idx}
+                        key={w.id}
                         align="flex-start"
                         wrap="nowrap"
                         style={{
@@ -187,6 +168,15 @@ export default function MyPastWorkouts({ workouts = [] }) {
                             {w.notes && <Text component="span" size="xs" lineClamp={1} style={{ maxWidth: 280 }}>{`Notes: ${w.notes}`}</Text>}
                           </Group>
                         </Stack>
+                        <ActionIcon
+                          size="sm"
+                          color="red"
+                          variant="subtle"
+                          aria-label={`Delete ${w.sport} workout on ${dateLabel}`}
+                          onClick={() => setToDelete(w)}
+                        >
+                          <IconTrash size={14} />
+                        </ActionIcon>
                       </Group>
                     );
                   })}
@@ -196,6 +186,21 @@ export default function MyPastWorkouts({ workouts = [] }) {
           })}
         </Stack>
       )}
+      <Modal
+        opened={toDelete !== null}
+        onClose={() => !deleting && setToDelete(null)}
+        title="Delete workout?"
+        centered
+        radius="lg"
+      >
+        <Text size="sm" mb="md">
+          {toDelete && `${toDelete.sport} on ${formatPlainDate(toDelete.date)} will be deleted. This can't be undone.`}
+        </Text>
+        <Group justify="flex-end" gap="sm">
+          <Button variant="subtle" disabled={deleting} onClick={() => setToDelete(null)}>Cancel</Button>
+          <Button color="red" loading={deleting} onClick={confirmDelete}>Delete</Button>
+        </Group>
+      </Modal>
     </Card>
   );
 }

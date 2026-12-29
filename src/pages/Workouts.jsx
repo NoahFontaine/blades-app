@@ -1,91 +1,12 @@
-import { useState, useEffect } from "react";
-import {
-  Box,
-  Container,
-  UnstyledButton,
-  useMantineTheme,
-  rem,
-  Menu,
-  Avatar,
-  Modal,
-  Text,
-  Group,
-  Button,
-  Divider,
-  Image,
-} from "@mantine/core";
+import { useState } from "react";
+import { Box, Container, UnstyledButton, useMantineTheme, rem } from "@mantine/core";
 import TopBar from "./components/layout/TopBar";
 import MyWorkouts from "./components/MyWorkouts";
 import TeamWorkouts from "./components/TeamWorkouts";
-import { addUser, findUserFromName } from "./functions/userFunctions";
-import { useAuth } from "../Auth";
-
-const API_BASE = import.meta.env.VITE_API_BASE;
 
 export default function Workouts() {
   const [view, setView] = useState("my");
-  const [profileOpen, setProfileOpen] = useState(false);
   const theme = useMantineTheme();
-  const { user: signInUser, signout } = useAuth();
-  const [role, setRole] = useState(null);
-  const [loadingRole, setLoadingRole] = useState(true);
-  const [updatingRole, setUpdatingRole] = useState(false);
-
-  const roleOptions = [
-    "M1",
-    "M2",
-    "M3",
-    "M4",
-    "W1",
-    "W2",
-    "W3",
-    "W4",
-    "Coach",
-    "None",
-  ];
-
-  // Fetch role once user is available
-  useEffect(() => {
-    if (!signInUser) return;
-    let cancelled = false;
-    async function fetchRole() {
-      setLoadingRole(true);
-      try {
-        const user_email = encodeURIComponent(signInUser?.email || "");
-        const res = await fetch(
-          `${API_BASE}/users?email=${user_email}`
-        );
-        if (!res.ok) throw new Error("Failed role fetch");
-        const data = await res.json();
-        if (!cancelled) {
-          setRole(data[0]?.squad || "None");
-        }
-      } catch {
-        if (!cancelled) setRole("None");
-      } finally {
-        if (!cancelled) setLoadingRole(false);
-      }
-    }
-    fetchRole();
-    return () => {
-      cancelled = true;
-    };
-  }, [signInUser]);
-
-  async function handleRoleChange(newRole) {
-    if (newRole === role || updatingRole) return;
-    const prev = role;
-    setRole(newRole);            // optimistic update
-    setUpdatingRole(true);
-    try {
-      await addUser(signInUser, newRole);
-    } catch (err) {
-      console.error("Role update failed:", err);
-      setRole(prev);             // revert on failure
-    } finally {
-      setUpdatingRole(false);
-    }
-  }
 
   const Pill = ({ value, label }) => {
     const active = view === value;
@@ -145,14 +66,7 @@ export default function Workouts() {
         position: "relative",
       }}
     >
-      <TopBar
-        user={signInUser}
-        signout={signout}
-        role={role}
-        roleOptions={roleOptions}
-        onRoleChange={handleRoleChange}
-        showRoleSelector
-      />
+      <TopBar />
 
       <Container fluid py="lg" px="lg">
         <Box
@@ -205,106 +119,12 @@ export default function Workouts() {
         </Box>
 
         <Box role="tabpanel" hidden={view !== "my"}>
-          {view === "my" && <MyWorkouts signInUser={signInUser} role={role} />}
+          {view === "my" && <MyWorkouts />}
         </Box>
         <Box role="tabpanel" hidden={view !== "team"}>
-          {view === "team" && (
-            <TeamWorkouts signInUser={signInUser} role={role} />
-          )}
+          {view === "team" && <TeamWorkouts />}
         </Box>
       </Container>
-
-      <Modal
-        opened={profileOpen}
-        onClose={() => setProfileOpen(false)}
-        title="Profile"
-        centered
-        radius="lg"
-        size={580}
-      >
-        <Group align="center" mb="md" gap="sm" wrap="nowrap">
-          {(() => {
-            const initials = (() => {
-              const name = signInUser?.name?.trim();
-              if (name) {
-                const parts = name.split(/\s+/).filter(Boolean);
-                if (parts.length === 1)
-                  return parts[0].slice(0, 2).toUpperCase();
-                return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-              }
-              const email = signInUser?.email;
-              if (email) {
-                const handle = email.split("@")[0];
-                const parts = handle.split(/[\.\-_]+/).filter(Boolean);
-                if (parts.length === 0) return "?";
-                if (parts.length === 1)
-                  return parts[0].slice(0, 2).toUpperCase();
-                return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-              }
-              return "?";
-            })();
-            return (
-              <Avatar
-                radius="xl"
-                size={56}
-                color="teal"
-                style={{ fontSize: rem(20), fontWeight: 600 }}
-              >
-                {initials}
-              </Avatar>
-            );
-          })()}
-          <Box style={{ flex: 1 }}>
-            <Text fw={600}>{signInUser?.name || "No display name"}</Text>
-            <Text size="sm" c="dimmed">
-              {signInUser?.email || "No email"}
-            </Text>
-            <Group gap={6} mt={8} wrap="nowrap">
-              {roleOptions.map((r) => {
-                const active = (r === "None" && role == null) || role === r;
-                return (
-                  <Button
-                    key={r}
-                    size="compact-xs"
-                    radius="xl"
-                    variant={active ? "filled" : "outline"}
-                    color={
-                      r.startsWith("M")
-                        ? "teal"
-                        : r.startsWith("W")
-                        ? "blue"
-                        : r === "Coach"
-                        ? "grape"
-                        : "gray"
-                    }
-                    px={10}
-                    onClick={() => handleRoleChange(r)}
-                    style={{
-                      fontSize: 10,
-                      fontWeight: 600,
-                      height: 26,
-                      minWidth: 40,
-                    }}
-                  >
-                    {r}
-                  </Button>
-                );
-              })}
-            </Group>
-          </Box>
-        </Group>
-        <Button
-          variant="light"
-          color="red"
-          fullWidth
-          onClick={async () => {
-            await signout();
-            setProfileOpen(false);
-          }}
-        >
-          Sign out
-        </Button>
-      </Modal>
     </Box>
   );
 }

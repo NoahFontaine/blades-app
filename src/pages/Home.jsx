@@ -1,17 +1,17 @@
 import { Center, Stack, Title, Text, Button, Group, Paper } from "@mantine/core";
 import { useNavigate } from "react-router-dom";
-import { useAuth } from "../Auth";
+import { useProfile } from "../profileContext";
 
 export default function Home() {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { profile } = useProfile();
 
   return (
     <Center style={{ minHeight: "100vh", padding: "2rem" }}>
       <Stack align="center" gap="xl" style={{ maxWidth: 560, width: "100%" }}>
         <Title order={1} ta="center">PCBC Blades</Title>
         <Text ta="center" c="dimmed">
-          Welcome{user?.displayName ? `, ${user.displayName.split(" ")[0]}` : ""}. Choose where to go.
+          Welcome{profile?.name ? `, ${profile.name.trim().split(/\s+/)[0]}` : ""}. Choose where to go.
         </Text>
         <Group justify="center" gap="lg" wrap="wrap" style={{ width: "100%" }}>
 

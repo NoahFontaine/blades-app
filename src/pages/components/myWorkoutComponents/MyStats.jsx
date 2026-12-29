@@ -1,5 +1,6 @@
 import { Card, Title, Group, Text, SimpleGrid, Badge, Stack } from "@mantine/core";
 import { useMemo } from "react";
+import { parsePlainDate } from "../../../lib/dates";
 import {
   BarChart,
   Bar,
@@ -93,8 +94,8 @@ export default function MyStats({ workouts }) {
 
     (workouts || []).forEach(w => {
       if (!w) return;
-      const d = new Date(w.date);
-      if (isNaN(d)) return;
+      const d = parsePlainDate(w.date);
+      if (!d) return;
 
       const mins = Number(w.duration);
       const dist = Number(w.distance);
@@ -222,7 +223,7 @@ export default function MyStats({ workouts }) {
       const label = `${ws.getMonth()+1}/${ws.getDate()}`; // M/D
       let mins = 0;
       (workouts||[]).forEach(w=>{
-        if(!w?.date) return; const d=new Date(w.date); if(isNaN(d)) return; if(d>=ws && d<we){ const m = Number(w.duration); if(!isNaN(m)) mins += m; }
+        const d=parsePlainDate(w?.date); if(!d) return; if(d>=ws && d<we){ const m = Number(w.duration); if(!isNaN(m)) mins += m; }
       });
       weeks.push({ week: label, hours: +(mins/60).toFixed(2) });
     }
@@ -252,7 +253,6 @@ export default function MyStats({ workouts }) {
   const formatDistance = (m) =>
     m >= 1000 ? `${(m / 1000).toFixed(2)} km` : `${m} m`;
 
-  const empty = !workouts || workouts.length === 0;
   const totalHoursThisWeek = +hoursPerIntensityWeek
     .reduce((sum, row) => sum + (row.hours || 0), 0)
     .toFixed(2);
@@ -396,7 +396,7 @@ export default function MyStats({ workouts }) {
                 <CartesianGrid strokeDasharray="3 3" />
                 <XAxis dataKey="sport" />
                 <YAxis width={40} />
-                <Tooltip content={<IntensityPerSportTooltip weekly />} />
+                <Tooltip content={<IntensityPerSportTooltip />} />
                 {INTENSITY_ORDER.map(inten => (
                   <Bar
                     key={inten}
@@ -478,7 +478,7 @@ function SportPercentTooltip({ active, payload, label }) {
   );
 }
 
-function IntensityPerSportTooltip({ active, payload, weekly }) {
+function IntensityPerSportTooltip({ active, payload }) {
   if (!active || !payload || payload.length === 0) return null;
   const row = payload[0].payload;
   const totalMins = INTENSITY_ORDER.reduce(

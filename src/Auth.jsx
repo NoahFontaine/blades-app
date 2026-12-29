@@ -1,135 +1,174 @@
-import React, { createContext, useContext, useEffect, useState } from "react";
-import { initializeApp, getApps } from "firebase/app";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  getAuth,
   GoogleAuthProvider,
-  signInWithPopup,
-  signOut as firebaseSignOut,
-  onAuthStateChanged,
-  signInWithEmailAndPassword,
+  OAuthProvider,
   createUserWithEmailAndPassword,
+  getRedirectResult,
+  onAuthStateChanged,
+  sendEmailVerification,
   sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signInWithPopup,
   signInWithRedirect,
+  signOut as firebaseSignOut,
+  updateProfile,
 } from "firebase/auth";
+import { AuthContext } from "./authContext";
+import { toAuthError } from "./lib/authErrors";
+import { auth } from "./lib/firebase";
 
-// Prefer environment variables (Vite requires VITE_ prefix)
-const firebaseConfig = {
-  apiKey: import.meta.env.VITE_API_KEY,
-  authDomain: import.meta.env.VITE_AUTH_DOMAIN,
-  projectId: import.meta.env.VITE_PROJECT_ID,
-  storageBucket: import.meta.env.VITE_STORAGE_BUCKET,
-  messagingSenderId: import.meta.env.VITE_MESSAGING_SENDER_ID,
-  appId: import.meta.env.VITE_APP_ID,
-  measurementId: import.meta.env.VITE_MEASUREMENT_ID
-};
-
-// Avoid double init during HMR
-const app = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
-const auth = getAuth(app);
 const googleProvider = new GoogleAuthProvider();
+const microsoftProvider = new OAuthProvider("microsoft.com");
+// "common" accepts work, school and personal Microsoft accounts.
+microsoftProvider.setCustomParameters({ tenant: "common", prompt: "select_account" });
 
-const AuthContext = createContext(null);
-export function useAuth() { return useContext(AuthContext); }
+const PROVIDERS = { Google: googleProvider, Microsoft: microsoftProvider };
+const REDIRECT_KEY = "blades_redirect_provider";
 
-function mapError(code) {
-  if (!code) return "Authentication failed.";
-  if (code.includes("invalid-api-key")) return "Invalid Firebase API key.";
-  if (code.includes("unauthorized-domain")) return "Domain not authorized in Firebase Authentication settings.";
-  if (code.includes("operation-not-allowed")) return "Provider not enabled in Firebase console.";
-  if (code.includes("popup-blocked")) return "Popup was blocked. Enable popups for this site.";
-  if (code.includes("popup-closed-by-user")) return "Popup closed before completing sign in.";
-  if (code.includes("email-already-in-use")) return "Email already in use.";
-  if (code.includes("weak-password")) return "Password too weak.";
-  if (code.includes("wrong-password") || code.includes("user-not-found")) return "Invalid email or password.";
-  return "Authentication failed.";
+/** `signupName` is set only right after an email sign-up; see ProfileProvider. */
+function toUser(fbUser, signupName = null) {
+  return {
+    uid: fbUser.uid,
+    signupName,
+    email: fbUser.email || null,
+    emailVerified: fbUser.emailVerified,
+    photoURL: fbUser.photoURL || null,
+  };
+}
+
+async function signinWith(providerName) {
+  const provider = PROVIDERS[providerName];
+  try {
+    await signInWithPopup(auth, provider);
+  } catch (err) {
+    if (err?.code !== "auth/popup-blocked") throw toAuthError(err, providerName);
+    try {
+      sessionStorage.setItem(REDIRECT_KEY, providerName);
+      await signInWithRedirect(auth, provider);
+    } catch (redirectErr) {
+      sessionStorage.removeItem(REDIRECT_KEY);
+      throw toAuthError(redirectErr, providerName);
+    }
+  }
+}
+
+/** Finishes a redirect sign-in after the page reloads. Resolves to an error to show, or null. */
+async function finishRedirect() {
+  const providerName = sessionStorage.getItem(REDIRECT_KEY);
+  sessionStorage.removeItem(REDIRECT_KEY);
+  try {
+    const result = await getRedirectResult(auth);
+    // Browsers that block third-party storage lose the result without raising an error.
+    if (providerName && !result && !auth.currentUser) {
+      return toAuthError({ code: "auth/redirect-incomplete" }, providerName);
+    }
+    return null;
+  } catch (err) {
+    return toAuthError(err, providerName ?? undefined);
+  }
+}
+
+async function signinWithEmail(email, password) {
+  try {
+    await signInWithEmailAndPassword(auth, email, password);
+  } catch (err) {
+    throw toAuthError(err);
+  }
+}
+
+async function sendResetEmail(email) {
+  try {
+    await sendPasswordResetEmail(auth, email);
+  } catch (err) {
+    // Don't reveal whether an address has an account.
+    if (err?.code !== "auth/user-not-found") throw toAuthError(err);
+  }
+}
+
+async function resendVerification() {
+  try {
+    await sendEmailVerification(auth.currentUser);
+  } catch (err) {
+    throw toAuthError(err);
+  }
+}
+
+async function signout() {
+  await firebaseSignOut(auth);
 }
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(() => {
-    try { return JSON.parse(localStorage.getItem("app_user_v1")) || null; } catch { return null; }
-  });
+  const [user, setUser] = useState(null);
   const [initializing, setInitializing] = useState(true);
+  const [redirectError, setRedirectError] = useState(null);
+  const signingUp = useRef(false);
+
+  useEffect(
+    () =>
+      onAuthStateChanged(auth, (fbUser) => {
+        // Firebase reports a new account before its name is saved; signupWithEmail publishes it instead.
+        if (signingUp.current) return;
+        setUser(fbUser ? toUser(fbUser) : null);
+        setInitializing(false);
+      }),
+    []
+  );
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (fbUser) => {
-      if (fbUser) {
-        const u = {
-          uid: fbUser.uid,
-          name: fbUser.displayName || null,
-          email: fbUser.email || null,
-          photoURL: fbUser.photoURL || null,
-        };
-        setUser(u);
-        try { localStorage.setItem("app_user_v1", JSON.stringify(u)); } catch {}
-      } else {
-        setUser(null);
-        try { localStorage.removeItem("app_user_v1"); } catch {}
-      }
-      setInitializing(false);
+    finishRedirect().then((err) => {
+      if (err) setRedirectError(err);
     });
-    return () => unsub();
   }, []);
 
-  async function signinWithGoogle() {
-    try {
-      const result = await signInWithPopup(auth, googleProvider);
-      return result.user;
-    } catch (err) {
-      // Fallback for COOP / popup issues
-      if (
-        err?.code === "auth/popup-blocked" ||
-        err?.code === "auth/popup-closed-by-user"
-      ) {
-        await signInWithRedirect(auth, googleProvider);
-        return;
+  const value = useMemo(() => {
+    /** Resolves to `{verificationSent}`. The account exists even when that is false. */
+    async function signupWithEmail(name, email, password) {
+      signingUp.current = true;
+      try {
+        const { user: fbUser } = await createUserWithEmailAndPassword(auth, email, password);
+        const [named, verification] = await Promise.allSettled([
+          // The new token carries the name, in case the API can't be reached until a later visit.
+          updateProfile(fbUser, { displayName: name }).then(() => fbUser.getIdToken(true)),
+          sendEmailVerification(fbUser),
+        ]);
+        for (const step of [named, verification]) {
+          if (step.status === "rejected") console.error("Sign-up step failed:", step.reason);
+        }
+        setUser(toUser(fbUser, name));
+        return { verificationSent: verification.status === "fulfilled" };
+      } catch (err) {
+        throw toAuthError(err);
+      } finally {
+        signingUp.current = false;
       }
-      console.error("Google sign-in error:", err.code, err);
-      throw new Error(mapError(err.code));
     }
-  }
 
-  async function signinWithEmail(email, password) {
-    try {
-      const credential = await signInWithEmailAndPassword(auth, email, password);
-      return credential.user;
-    } catch (err) {
-      console.error("Email sign-in error:", err.code, err);
-      throw new Error(mapError(err.code));
+    /** Picks up a verification done in another tab. Resolves to whether the email is verified. */
+    async function refreshVerification() {
+      try {
+        await auth.currentUser.reload();
+        await auth.currentUser.getIdToken(true);
+      } catch (err) {
+        throw toAuthError(err);
+      }
+      setUser(toUser(auth.currentUser));
+      return auth.currentUser.emailVerified;
     }
-  }
 
-  async function signupWithEmail(email, password) {
-    try {
-      const credential = await createUserWithEmailAndPassword(auth, email, password);
-      return credential.user;
-    } catch (err) {
-      console.error("Signup error:", err.code, err);
-      throw new Error(mapError(err.code));
-    }
-  }
-
-  async function sendResetEmail(email) {
-    return sendPasswordResetEmail(auth, email).catch((err) => {
-      console.error("Reset error:", err.code, err);
-      throw new Error(mapError(err.code));
-    });
-  }
-
-  async function signout() {
-    await firebaseSignOut(auth);
-    setUser(null);
-    try { localStorage.removeItem("app_user_v1"); } catch {}
-  }
-
-  const value = {
-    user,
-    initializing,
-    signinWithGoogle,
-    signinWithEmail,
-    signupWithEmail,
-    sendResetEmail,
-    signout,
-  };
+    return {
+      user,
+      initializing,
+      redirectError,
+      clearRedirectError: () => setRedirectError(null),
+      signinWith,
+      signinWithEmail,
+      signupWithEmail,
+      sendResetEmail,
+      resendVerification,
+      refreshVerification,
+      signout,
+    };
+  }, [user, initializing, redirectError]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
