@@ -18,17 +18,8 @@ vi.mock("firebase/auth", () => {
   class GoogleAuthProvider {
     providerId = "google.com";
   }
-  class OAuthProvider {
-    constructor(id) {
-      this.providerId = id;
-    }
-    setCustomParameters(params) {
-      this.params = params;
-    }
-  }
   return {
     GoogleAuthProvider,
-    OAuthProvider,
     onAuthStateChanged: (_auth, listener) => {
       fake.listeners.add(listener);
       return () => fake.listeners.delete(listener);
@@ -213,13 +204,11 @@ describe("signing in", () => {
     await screen.findByRole("heading", { name: "Sign in" });
   }
 
-  it("lets Microsoft work, school and personal accounts in", async () => {
+  it("offers Google and email, not Microsoft", async () => {
     await openSignIn();
-    await userEvent.click(screen.getByRole("button", { name: "Continue with Microsoft" }));
-    expect(firebaseAuth.signInWithPopup.mock.calls[0][1]).toMatchObject({
-      providerId: "microsoft.com",
-      params: { tenant: "common" },
-    });
+    expect(screen.getByRole("button", { name: "Continue with Google" })).toBeInTheDocument();
+    expect(screen.getByLabelText(/Email/)).toBeInTheDocument();
+    expect(screen.queryByText(/Microsoft/)).toBeNull();
   });
 
   it("doesn't redirect when the popup is closed", async () => {
@@ -238,12 +227,12 @@ describe("signing in", () => {
   });
 
   it("shows an error that comes back from a redirect", async () => {
-    sessionStorage.setItem("blades_redirect_provider", "Microsoft");
+    sessionStorage.setItem("blades_redirect_provider", "Google");
     firebaseAuth.getRedirectResult.mockRejectedValueOnce(
       code("account-exists-with-different-credential")
     );
     await openSignIn();
-    expect(await screen.findByText(/Sign in with Google or email and password/)).toBeInTheDocument();
+    expect(await screen.findByText(/Sign in with email and password instead/)).toBeInTheDocument();
   });
 
   it("explains a redirect whose result was lost", async () => {

@@ -18,7 +18,6 @@ import {
 import { useForm } from "@mantine/form";
 import {
   IconBrandGoogle,
-  IconBrandWindows,
   IconMail,
   IconUser,
   IconLock,
@@ -164,15 +163,6 @@ export default function SignOn() {
             fullWidth
           >
             Continue with Google
-          </Button>
-          <Button
-            leftSection={<IconBrandWindows size={18} />}
-            variant="outline"
-            radius="md"
-            onClick={() => run(() => signinWith("Microsoft", form.values.remember))}
-            fullWidth
-          >
-            Continue with Microsoft
           </Button>
 
           <Divider label="Or" labelPosition="center" />

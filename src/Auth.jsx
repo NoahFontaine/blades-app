@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   GoogleAuthProvider,
-  OAuthProvider,
   browserLocalPersistence,
   browserSessionPersistence,
   createUserWithEmailAndPassword,
@@ -21,11 +20,8 @@ import { toAuthError } from "./lib/authErrors";
 import { auth } from "./lib/firebase";
 
 const googleProvider = new GoogleAuthProvider();
-const microsoftProvider = new OAuthProvider("microsoft.com");
-// "common" accepts work, school and personal Microsoft accounts.
-microsoftProvider.setCustomParameters({ tenant: "common", prompt: "select_account" });
 
-const PROVIDERS = { Google: googleProvider, Microsoft: microsoftProvider };
+const PROVIDERS = { Google: googleProvider };
 const REDIRECT_KEY = "blades_redirect_provider";
 const FORGET_KEY = "blades_redirect_forget";
 const TOKEN_REFRESH_TIMEOUT_MS = 10_000;

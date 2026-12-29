@@ -8,8 +8,8 @@ describe("authErrorMessage", () => {
   );
 
   it("doesn't blame a password when a provider is refused", () => {
-    const message = authErrorMessage({ code: "auth/invalid-credential" }, "Microsoft");
-    expect(message).toMatch(/^Microsoft sign-in was refused/);
+    const message = authErrorMessage({ code: "auth/invalid-credential" }, "Google");
+    expect(message).toMatch(/^Google sign-in was refused/);
   });
 
   it("says what to do when the email uses another sign-in method", () => {
@@ -17,9 +17,9 @@ describe("authErrorMessage", () => {
       code: "auth/account-exists-with-different-credential",
       customData: { email: "a@b.com" },
     };
-    const message = authErrorMessage(err, "Microsoft");
+    const message = authErrorMessage(err, "Google");
     expect(message).toContain("a@b.com");
-    expect(message).toContain("Sign in with Google or email and password");
+    expect(message).toContain("Sign in with email and password instead");
   });
 
   it("recognises Firebase's odd API key code", () => {

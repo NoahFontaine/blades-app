@@ -7,7 +7,7 @@ const MESSAGES = {
   "missing-email": "Enter your email address.",
   "missing-password": "Enter your password.",
   "email-already-in-use":
-    "An account with this email already exists. Sign in instead, with Google or Microsoft if that is how you first joined.",
+    "An account with this email already exists. Sign in instead, with Google if that is how you first joined.",
   "weak-password": "Password too weak. Use at least 6 characters.",
   "password-does-not-meet-requirements": "That password doesn't meet the password requirements.",
   "user-disabled": "This account has been disabled. Contact your coach.",
@@ -28,7 +28,7 @@ const MESSAGES = {
   "web-storage-unsupported": "Your browser is blocking storage. Allow cookies for this site and try again.",
 };
 
-const METHODS = ["Google", "Microsoft", "email and password"];
+const METHODS = ["Google", "email and password"];
 
 /** Readable message for a Firebase Auth error. `provider` is the sign-in method being tried. */
 export function authErrorMessage(err, provider) {
@@ -37,9 +37,9 @@ export function authErrorMessage(err, provider) {
   if (code === "account-exists-with-different-credential") {
     const email = err?.customData?.email;
     const others = METHODS.filter((m) => m !== provider).join(" or ");
-    return `${email || "This email"} already has a Blades account that uses a different sign-in method. Sign in with ${others}, whichever you used before.`;
+    return `${email || "This email"} already has a Blades account that uses a different sign-in method. Sign in with ${others} instead.`;
   }
-  // For Google and Microsoft this code means the provider's answer was refused, not a bad password.
+  // For Google this code means its answer was refused, not a bad password.
   if (code === "invalid-credential" && provider) {
     return `${provider} sign-in was refused. Try again, or use another sign-in method.`;
   }

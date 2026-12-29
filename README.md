@@ -13,9 +13,11 @@ Checks: `npm run lint`, `npm run build`, `npm test`.
 ## Sign-in setup
 
 In the Firebase console, under Authentication:
-- Enable the Google, Microsoft and Email/Password providers. Microsoft needs a client ID and secret from an Azure app
-  registration that accepts work, school and personal accounts.
+- Enable the Google and Email/Password providers.
 - Add the app's address to the authorized domains.
+
+Microsoft sign-in was removed because it needs a paid Azure account. To bring it back, revert the commit
+"Remove Microsoft sign-in".
 
 Leave `VITE_FIREBASE_AUTH_EMULATOR_URL` unset on Render.
 
