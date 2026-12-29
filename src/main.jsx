@@ -6,7 +6,7 @@ import ReactDOM from 'react-dom/client';
 import { MantineProvider, createTheme } from '@mantine/core';
 import { Notifications } from '@mantine/notifications';
 import App from './App';
-import { captureCalendarCallback } from './lib/calendarCallback';
+import { captureProviderCallback } from './lib/providerCallback';
 
 const theme = createTheme({
   fontFamily: 'Poppins, Inter, sans-serif',
@@ -16,7 +16,7 @@ const theme = createTheme({
 });
 
 // Before anything else can read the address or send it to another site
-captureCalendarCallback();
+captureProviderCallback();
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

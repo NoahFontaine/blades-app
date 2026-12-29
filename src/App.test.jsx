@@ -8,7 +8,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import App from "./App";
 import { ApiError } from "./api/client";
 import * as api from "./api";
-import { captureCalendarCallback } from "./lib/calendarCallback";
+import { captureProviderCallback } from "./lib/providerCallback";
 
 const fake = vi.hoisted(() => ({ auth: { currentUser: null }, listeners: new Set() }));
 
@@ -83,7 +83,7 @@ function emit(user) {
 
 function open(path) {
   window.history.pushState({}, "", path);
-  captureCalendarCallback(); // main.jsx does this
+  captureProviderCallback(); // main.jsx does this
   render(
     <StrictMode>
       <MantineProvider env="test">

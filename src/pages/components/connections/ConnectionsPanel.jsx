@@ -1,7 +1,5 @@
 import { useState } from "react";
 import { Badge, Button, Group, Modal, Paper, Stack, Text } from "@mantine/core";
-import { PROVIDER_NAMES } from "../../../lib/calendarCallback";
-import HiddenTimes from "./HiddenTimes";
 
 function status({ connected, needs_reconnect }) {
   if (needs_reconnect) return { color: "orange", label: "Reconnect needed" };
@@ -10,11 +8,9 @@ function status({ connected, needs_reconnect }) {
     : { color: "gray", label: "Not connected" };
 }
 
-function syncedText({ configured, connected, needs_reconnect, last_synced_at }) {
-  if (!configured) return "New times can't be synced at the moment";
-  if (!connected && !needs_reconnect) {
-    return "Shows your busy times here. Nothing is written to your calendar.";
-  }
+function syncedText({ configured, connected, needs_reconnect, last_synced_at }, intro, unavailable) {
+  if (!configured) return unavailable;
+  if (!connected && !needs_reconnect) return intro;
   if (!last_synced_at) return "Not synced yet";
   const when = new Date(last_synced_at).toLocaleString(undefined, {
     dateStyle: "medium",
@@ -23,8 +19,18 @@ function syncedText({ configured, connected, needs_reconnect, last_synced_at }) 
   return `Last synced ${when}`;
 }
 
-/** The connections panel. Takes the result of useConnections, and that of useHiddenTimes as `hidden`. */
-export default function Connections({
+/**
+ * The connections of one kind. Takes the result of useConnections, and texts: `intro` for a provider
+ * that isn't connected, `unavailable` for one the server can't sync, `disconnectText` for the question.
+ * `children(connection)` adds more to a provider's panel.
+ */
+export default function ConnectionsPanel({
+  kind,
+  intro,
+  unavailable,
+  disconnectText,
+  children,
+  names,
   connections,
   error,
   busy,
@@ -33,14 +39,13 @@ export default function Connections({
   connect,
   sync,
   disconnect,
-  hidden,
 }) {
   const [toDisconnect, setToDisconnect] = useState(null);
 
   if (error) {
     return (
       <Group gap="xs" mb="sm">
-        <Text size="xs" c="red">Couldn't load your calendar connections. {error.message}</Text>
+        <Text size="xs" c="red">Couldn't load your {kind} connections. {error.message}</Text>
         <Button size="compact-xs" variant="subtle" onClick={retry}>Try again</Button>
       </Group>
     );
@@ -49,11 +54,11 @@ export default function Connections({
   return (
     <>
       {connections
-        // A connected calendar's times stay, also when the server can't sync it any more.
-        .filter((c) => (c.configured || c.connected) && PROVIDER_NAMES[c.provider])
+        // What a connected one brought in stays, also when the server can't sync it any more.
+        .filter((c) => (c.configured || c.connected) && names[c.provider])
         .map((connection) => {
           const { provider, configured, connected, needs_reconnect, last_error } = connection;
-          const name = PROVIDER_NAMES[provider];
+          const name = names[provider];
           const { color, label } = status(connection);
           const button = (action) => ({
             size: "compact-xs",
@@ -67,7 +72,7 @@ export default function Connections({
                   <Text size="sm" fw={600}>{name}</Text>
                   <Badge size="xs" radius="sm" variant="light" color={color}>{label}</Badge>
                   <Text size="xs" c="dimmed">
-                    {syncing.includes(provider) ? "Syncing…" : syncedText(connection)}
+                    {syncing.includes(provider) ? "Syncing…" : syncedText(connection, intro, unavailable)}
                   </Text>
                 </Group>
                 <Group gap={6}>
@@ -101,18 +106,7 @@ export default function Connections({
               {last_error && (
                 <Text size="xs" c="red" mt={4}>{last_error}</Text>
               )}
-              {hidden.error && connected ? (
-                <Group gap="xs" mt={4}>
-                  <Text size="xs" c="red">Couldn't load your hidden times. {hidden.error.message}</Text>
-                  <Button size="compact-xs" variant="subtle" onClick={hidden.reload}>Try again</Button>
-                </Group>
-              ) : (
-                <HiddenTimes
-                  times={hidden.times.filter((time) => time.provider === provider)}
-                  restoring={hidden.restoring}
-                  onRestore={hidden.restore}
-                />
-              )}
+              {children(connection)}
             </Paper>
           );
         })}
@@ -120,15 +114,12 @@ export default function Connections({
       <Modal
         opened={toDisconnect !== null}
         onClose={() => busy === null && setToDisconnect(null)}
-        title={`Disconnect ${PROVIDER_NAMES[toDisconnect] ?? ""}?`}
+        title={`Disconnect ${names[toDisconnect] ?? ""}?`}
         centered
         radius="lg"
       >
         <Stack>
-          <Text size="sm">
-            Its busy times will be removed from Blades. Your own calendar isn't changed.
-            Its hidden times are forgotten too, so they would show again after reconnecting.
-          </Text>
+          <Text size="sm">{disconnectText}</Text>
           <Group justify="flex-end" gap="sm">
             <Button variant="subtle" disabled={busy !== null} onClick={() => setToDisconnect(null)}>
               Cancel

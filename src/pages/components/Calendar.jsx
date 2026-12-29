@@ -10,24 +10,27 @@ import {
   Text,
 } from "@mantine/core";
 import { IconChevronLeft, IconChevronRight, IconPlus, IconRefresh } from "@tabler/icons-react";
-import { PROVIDER_NAMES } from "../../lib/calendarCallback";
-import { describeWhen } from "../../lib/calendarEvents";
+import { listHiddenTimes, restoreHiddenTime } from "../../api";
+import { CALENDARS } from "../../connectionKinds";
+import { describeWhen, fromApi } from "../../lib/calendarEvents";
 import { addDays, startOfDay, startOfWeek } from "../../lib/dates";
 import { notifyError } from "../../lib/notify";
+import { CALENDAR_NAMES } from "../../lib/providers";
 import { SQUADS } from "../../lib/squads";
 import { useProfile } from "../../profileContext";
-import Connections from "./calendar/Connections";
+import CalendarConnections from "./calendar/CalendarConnections";
 import DayList from "./calendar/DayList";
 import EventDialog from "./calendar/EventDialog";
 import ImportButtons from "./calendar/ImportButtons";
-import { useConnections } from "./calendar/useConnections";
 import { useEvents } from "./calendar/useEvents";
-import { useHiddenTimes } from "./calendar/useHiddenTimes";
 import WeekGrid from "./calendar/WeekGrid";
 import ConfirmDialog from "./ConfirmDialog";
+import { useConnections } from "./connections/useConnections";
+import { useHidden } from "./connections/useHidden";
 import LoadError from "./LoadError";
 
 const EVERYONE = "all";
+const loadHiddenTimes = async () => (await listHiddenTimes()).map(fromApi);
 
 function weekTitle(start) {
   const end = addDays(start, 6);
@@ -68,13 +71,18 @@ export default function Calendar() {
     owner,
   });
 
-  const hidden = useHiddenTimes(refresh);
+  const hidden = useHidden({
+    list: loadHiddenTimes,
+    restore: restoreHiddenTime,
+    onRestored: refresh,
+    errorTitle: "Couldn't restore that time",
+  });
   const reloadHidden = hidden.reload;
   const refreshAll = useCallback(() => {
     refresh();
     reloadHidden();
   }, [refresh, reloadHidden]);
-  const connections = useConnections(refreshAll); // here, so syncing goes on in the squad view
+  const connections = useConnections(CALENDARS, refreshAll); // here, so syncing goes on in the squad view
 
   const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)), [weekStart]);
 
@@ -103,7 +111,7 @@ export default function Calendar() {
       refresh(); // the hidden time may also have cut into another block, or one that just changed
     } catch (err) {
       const changed = err.status === 404;
-      const name = PROVIDER_NAMES[event.source];
+      const name = CALENDAR_NAMES[event.source];
       notifyError(
         "Couldn't remove that time",
         changed ? { message: `It had already changed in ${name}, so your calendar was reloaded.` } : err
@@ -184,7 +192,7 @@ export default function Calendar() {
         </Group>
       </Group>
 
-      {mine && <Connections {...connections} hidden={hidden} />}
+      {mine && <CalendarConnections connections={connections} hidden={hidden} />}
       {error && (
         <LoadError title="Couldn't load events" message={error.message} onRetry={refresh} />
       )}
@@ -227,7 +235,7 @@ export default function Calendar() {
           onClose={() => setToHide(null)}
         >
           {describeWhen(toHide)}: this time disappears for you and your squad. It stays in{" "}
-          {PROVIDER_NAMES[toHide.source]}. You can restore it under Hidden times in My calendar.
+          {CALENDAR_NAMES[toHide.source]}. You can restore it under Hidden times in My calendar.
         </ConfirmDialog>
       )}
       {dialogEvent && (

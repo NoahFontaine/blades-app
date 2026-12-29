@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Button, Center, Group, Loader, Stack, Text, Title } from "@mantine/core";
 import { Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "./authContext";
-import { pendingCallbackPath } from "./lib/calendarCallback";
+import { pendingCallbackPath } from "./lib/providerCallback";
 import JoinClub from "./pages/JoinClub";
 import { useProfile } from "./profileContext";
 

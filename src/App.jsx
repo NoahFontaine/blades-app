@@ -6,7 +6,7 @@ import LazyPage from "./LazyPage";
 import { ProfileProvider } from "./Profile";
 import SignOn from "./pages/SignOn";
 import Home from "./pages/Home.jsx";
-import CalendarCallback from "./pages/CalendarCallback.jsx";
+import ConnectionCallback from "./pages/ConnectionCallback.jsx";
 
 const Workouts = lazy(() => import("./pages/Workouts.jsx"));
 const Crew = lazy(() => import("./pages/Crew.jsx"));
@@ -58,7 +58,15 @@ export default function App() {
               path="/calendar/callback/:provider"
               element={
                 <RequireAuth>
-                  <CalendarCallback />
+                  <ConnectionCallback key="calendar" kind="calendar" />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/fitness/callback/:provider"
+              element={
+                <RequireAuth>
+                  <ConnectionCallback key="fitness" kind="fitness" />
                 </RequireAuth>
               }
             />

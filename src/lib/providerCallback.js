@@ -1,25 +1,27 @@
-// Google and Outlook send the user back to /calendar/callback/<provider>?code=...&state=...
+import { CALENDAR_NAMES, FITNESS_NAMES } from "./providers";
+
+// Google, Outlook and WHOOP send the user back to /calendar/callback/<provider>?code=...&state=...
+// or /fitness/callback/<provider>?code=...&state=...
 // or with ?error=...&error_description=... The description is ignored: anyone could write it in a link.
 // Those values are taken out of the address bar before anything else runs, and kept in this tab's
 // sessionStorage, so they survive a sign-in and never reach another site in a Referer header.
-const KEY = "blades_calendar_callback";
+const KEY = "blades_provider_callback";
 const MAX_AGE_MS = 10 * 60 * 1000; // `state` expires after 10 minutes
 
-export const PROVIDER_NAMES = { google: "Google Calendar", outlook: "Outlook" };
-
-const callbackPath = (provider) => `/calendar/callback/${provider}`;
+const PROVIDERS = { calendar: CALENDAR_NAMES, fitness: FITNESS_NAMES };
 
 /** Call once, before the app renders. */
-export function captureCalendarCallback() {
+export function captureProviderCallback() {
   const { pathname, search } = window.location;
-  const provider = /^\/calendar\/callback\/([^/]+)\/?$/.exec(pathname)?.[1];
+  const [, kind, provider] = /^\/(calendar|fitness)\/callback\/([^/]+)\/?$/.exec(pathname) ?? [];
   if (!provider || !search) return;
   const params = new URLSearchParams(search);
   window.history.replaceState(null, "", pathname);
-  if (!Object.hasOwn(PROVIDER_NAMES, provider)) return;
+  if (!Object.hasOwn(PROVIDERS[kind], provider)) return;
   sessionStorage.setItem(
     KEY,
     JSON.stringify({
+      kind,
       provider,
       code: params.get("code"),
       state: params.get("state"),
@@ -41,12 +43,12 @@ function read() {
 /** Where a user who had to sign in first should continue, or null. */
 export function pendingCallbackPath() {
   const saved = read();
-  return saved && callbackPath(saved.provider);
+  return saved && `/${saved.kind}/callback/${saved.provider}`;
 }
 
 /** Returns the waiting callback and forgets it, so it can only be used once. */
-export function takeCalendarCallback(provider) {
+export function takeProviderCallback(kind, provider) {
   const saved = read();
   sessionStorage.removeItem(KEY);
-  return saved?.provider === provider ? saved : null;
+  return saved?.kind === kind && saved.provider === provider ? saved : null;
 }

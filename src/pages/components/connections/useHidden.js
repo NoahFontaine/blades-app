@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { listHiddenTimes, restoreHiddenTime } from "../../../api";
-import { fromApi } from "../../../lib/calendarEvents";
 import { notifyError } from "../../../lib/notify";
 
-/** The user's own hidden times, by start. `onRestored` is called when a time shows again. */
-export function useHiddenTimes(onRestored) {
-  const [times, setTimes] = useState([]);
+/**
+ * What the user has removed from Blades. `list` and `restore` are the API calls and may not change.
+ * `onRestored` is called when something shows again.
+ */
+export function useHidden({ list, restore: send, onRestored, errorTitle }) {
+  const [items, setItems] = useState([]);
   const [error, setError] = useState(null);
   const [restoring, setRestoring] = useState(null); // an id
   const latestLoad = useRef(0);
@@ -13,14 +14,14 @@ export function useHiddenTimes(onRestored) {
   const reload = useCallback(async () => {
     const thisLoad = ++latestLoad.current;
     try {
-      const list = await listHiddenTimes();
+      const loaded = await list();
       if (latestLoad.current !== thisLoad) return; // may lack a change made since
-      setTimes(list.map(fromApi));
+      setItems(loaded);
       setError(null);
     } catch (err) {
       if (latestLoad.current === thisLoad) setError(err);
     }
-  }, []);
+  }, [list]);
 
   useEffect(() => {
     reload();
@@ -29,18 +30,18 @@ export function useHiddenTimes(onRestored) {
   async function restore(id) {
     setRestoring(id);
     try {
-      await restoreHiddenTime(id).catch((err) => {
+      await send(id).catch((err) => {
         if (err.status !== 404) throw err; // already restored, for example in another tab
       });
-      setTimes((list) => list.filter((time) => time.id !== id));
+      setItems((prev) => prev.filter((item) => item.id !== id));
       onRestored();
       reload();
     } catch (err) {
-      notifyError("Couldn't restore that time", err);
+      notifyError(errorTitle, err);
     } finally {
       setRestoring(null);
     }
   }
 
-  return { times, error, restoring, reload, restore };
+  return { items, error, restoring, reload, restore };
 }

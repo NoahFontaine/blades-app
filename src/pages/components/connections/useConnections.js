@@ -1,20 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { connectCalendar, disconnectCalendar, listConnections, syncCalendar } from "../../../api";
-import { PROVIDER_NAMES } from "../../../lib/calendarCallback";
 import { goToSite } from "../../../lib/navigation";
 import { notifyError } from "../../../lib/notify";
 
 const SYNC_AGAIN_MS = 15 * 60 * 1000;
 const REFRESH_MS = 5 * 60 * 1000;
 
-const isHealthy = (c) => c.configured && c.connected && !c.needs_reconnect && PROVIDER_NAMES[c.provider];
-
 /**
- * The user's calendar connections. Healthy ones are synced when the calendar opens, and when the tab
- * is visible 15 minutes or more after that. While it stays visible, events are also reloaded every
- * 5 minutes to show what the API synced or squad mates changed. `onEventsChanged` is called when events may have changed.
+ * The user's connections of one kind, CALENDARS or FITNESS. Healthy ones are synced when the page
+ * opens, and when the tab is visible 15 minutes or more after that. `onChanged` is called when there
+ * may be something new to load; with `reloadWhileOpen` also every 5 minutes while the tab is visible.
  */
-export function useConnections(onEventsChanged) {
+export function useConnections(kind, onChanged) {
+  const { names, reloadWhileOpen } = kind;
   const [connections, setConnections] = useState([]);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(null); // what the user started, for example "google/sync"
@@ -28,14 +25,14 @@ export function useConnections(onEventsChanged) {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const list = await listConnections();
+      const list = await kind.list();
       setConnections(list);
       return list;
     } catch (err) {
       setError(err);
       return null;
     }
-  }, []);
+  }, [kind]);
 
   const replace = (provider, change) =>
     setConnections((list) => list.map((c) => (c.provider === provider ? { ...c, ...change } : c)));
@@ -49,10 +46,12 @@ export function useConnections(onEventsChanged) {
       // The user may have left, or started something, in the meantime.
       if (!list || !mounted.current || acting.current) return;
       lastAutoSync.current = Date.now();
-      const providers = list.filter(isHealthy).map((c) => c.provider);
+      const providers = list
+        .filter((c) => c.configured && c.connected && !c.needs_reconnect && names[c.provider])
+        .map((c) => c.provider);
       setSyncing(providers);
       const removalsBefore = removals.current;
-      const results = await Promise.allSettled(providers.map(syncCalendar));
+      const results = await Promise.allSettled(providers.map((provider) => kind.sync(provider)));
       if (!mounted.current) return;
       setSyncing([]);
 
@@ -64,11 +63,11 @@ export function useConnections(onEventsChanged) {
           replace(providers[i], value ?? { last_error: reason.message })
         );
       }
-      if (gone || results.some((r) => r.status === "fulfilled")) onEventsChanged();
+      if (gone || results.some((r) => r.status === "fulfilled")) onChanged();
     } finally {
       opening.current = false;
     }
-  }, [load, onEventsChanged]);
+  }, [kind, names, load, onChanged]);
 
   useEffect(() => {
     mounted.current = true;
@@ -81,7 +80,7 @@ export function useConnections(onEventsChanged) {
     document.addEventListener("visibilitychange", onVisible);
     const timer = setInterval(() => {
       if (!isVisible()) return;
-      onEventsChanged();
+      if (reloadWhileOpen) onChanged();
       onVisible();
     }, REFRESH_MS);
     return () => {
@@ -89,7 +88,7 @@ export function useConnections(onEventsChanged) {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [open, onEventsChanged]);
+  }, [open, onChanged, reloadWhileOpen]);
 
   async function run(provider, action, work) {
     acting.current = true;
@@ -97,7 +96,7 @@ export function useConnections(onEventsChanged) {
     try {
       await work();
     } catch (err) {
-      notifyError(`Couldn't ${action} ${PROVIDER_NAMES[provider]}`, err);
+      notifyError(`Couldn't ${action} ${names[provider]}`, err);
       load(); // the connection itself may have changed, for example to "reconnect needed"
     } finally {
       acting.current = false;
@@ -106,23 +105,23 @@ export function useConnections(onEventsChanged) {
   }
 
   const connect = (provider) =>
-    run(provider, "connect", async () => goToSite((await connectCalendar(provider)).connect_url));
+    run(provider, "connect", async () => goToSite((await kind.connect(provider)).connect_url));
 
   const sync = (provider) =>
     run(provider, "sync", async () => {
-      replace(provider, await syncCalendar(provider));
-      onEventsChanged();
+      replace(provider, await kind.sync(provider));
+      onChanged();
     });
 
   /** `onDone` is called once it is disconnected, not when that fails. */
   const disconnect = (provider, onDone) =>
     run(provider, "disconnect", async () => {
-      await disconnectCalendar(provider);
+      await kind.disconnect(provider);
       removals.current++;
       onDone();
-      onEventsChanged();
+      onChanged();
       await load();
     });
 
-  return { connections, error, busy, syncing, retry: open, connect, sync, disconnect };
+  return { names, connections, error, busy, syncing, retry: open, connect, sync, disconnect };
 }

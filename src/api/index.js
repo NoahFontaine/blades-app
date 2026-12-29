@@ -78,3 +78,19 @@ export const completeCalendar = (provider, body) =>
 export const syncCalendar = (provider) => request(`/calendar/${provider}/sync`, { method: "POST" });
 export const disconnectCalendar = (provider) =>
   request(`/calendar/${provider}`, { method: "DELETE" });
+
+export const listFitnessConnections = () => request("/fitness/connections");
+export const connectFitness = (provider) =>
+  request(`/fitness/${provider}/connect`, { method: "POST" });
+export const completeFitness = (provider, body) =>
+  request(`/fitness/${provider}/complete`, { method: "POST", body });
+export const syncFitness = (provider) => request(`/fitness/${provider}/sync`, { method: "POST" });
+export const shareFitness = (provider, shared) =>
+  request(`/fitness/${provider}`, { method: "PATCH", body: { shared } });
+export const disconnectFitness = (provider) =>
+  request(`/fitness/${provider}`, { method: "DELETE" });
+export const listHiddenWorkouts = () => request("/fitness/hidden-workouts");
+export const hideWorkout = (id) =>
+  request(`/fitness/hidden-workouts/${encodeURIComponent(id)}`, { method: "PUT" });
+export const restoreWorkout = (id) =>
+  request(`/fitness/hidden-workouts/${encodeURIComponent(id)}`, { method: "DELETE" });
