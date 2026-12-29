@@ -26,7 +26,7 @@ function formatDistance(dist) {
   if (dist == null || dist === '' || isNaN(Number(dist))) return null;
   const m = Number(dist);
   if (m >= 1000) return `${(m / 1000).toFixed(2)} km`;
-  return `${m} m`;
+  return `${Math.round(m)} m`;
 }
 
 function formatDuration(mins) {

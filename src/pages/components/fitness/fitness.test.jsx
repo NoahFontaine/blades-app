@@ -203,6 +203,7 @@ describe("sharing", () => {
     api.shareFitness.mockReturnValueOnce(save.promise);
     await userEvent.click(sharing());
     expect(sharing()).toBeChecked();
+    api.listFitnessConnections.mockReturnValue(new Promise(() => {})); // a reload can't hide a missing undo
     await act(async () => save.reject(fail()));
     expect(sharing()).not.toBeChecked();
     expect(await screen.findByText("Server trouble")).toBeInTheDocument();

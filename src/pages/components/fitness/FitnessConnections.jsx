@@ -7,7 +7,7 @@ import ConnectionsPanel from "../connections/ConnectionsPanel";
 import HiddenList from "../connections/HiddenList";
 
 const WHAT_IS_SHARED =
-  "They see the date, sport or activity, duration and distance. Heart rate, strain, sleep and recovery are never shared, and Blades doesn't store them. You can turn this off at any time.";
+  "They see the date, sport or activity, duration and distance, and which device or app it came from. Heart rate, strain, sleep and recovery are never shared, and Blades doesn't store them. You can turn this off at any time.";
 
 const describeWorkout = (workout) =>
   `${sportLabel(workout)}, ${formatPlainDate(workout.date)}, ${workout.duration} min`;
@@ -55,9 +55,9 @@ export default function FitnessConnections({ connections, hidden, onShare }) {
       <ConnectionsPanel
         {...connections}
         kind="fitness"
-        intro="Adds your workouts automatically. Only you see them, unless you choose to share them."
+        intro="Adds your workouts automatically. Only you see them, unless you choose to share them. Blades shows the last 90 days, and loses them if it can't sync for a week. Workouts you add by hand are kept."
         unavailable="New workouts can't be synced at the moment"
-        disconnectText="Its workouts will be removed from Blades, for your squad too. Nothing changes in your account there. Your sharing choice and hidden workouts are forgotten too."
+        disconnectText="Its workouts will be removed from Blades, for your squad too. They stay in your account there, and Blades loses its access to it. Your sharing choice and hidden workouts are forgotten too."
       >
         {({ provider, connected, shared }) =>
           connected && (
