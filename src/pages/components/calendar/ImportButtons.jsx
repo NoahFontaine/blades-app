@@ -3,6 +3,7 @@ import { Button, FileButton, Group, Modal, Stack, Text, Textarea } from "@mantin
 import { IconDownload, IconUpload } from "@tabler/icons-react";
 import { importEvents } from "../../../api";
 import { notifyError, notifySuccess } from "../../../lib/notify";
+import { MAX_ICS_BYTES, TOO_LARGE, readIcs } from "../../../lib/readIcs";
 
 const BATCH = 1000; // the API's maximum
 
@@ -10,9 +11,14 @@ const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /** Imports .ics text and resolves to a message for the user. Repeating an import updates the same events. */
 async function importIcs(text) {
-  const { parseIcs } = await import("../../../lib/ics"); // only loaded when someone imports
-  const { events, skipped, truncated } = parseIcs(text);
-  if (events.length === 0) throw new Error("There are no events to import in that calendar.");
+  const { events, skipped, truncated } = await readIcs(text);
+  if (events.length === 0) {
+    throw new Error(
+      skipped > 0
+        ? "None of the events in that calendar could be read."
+        : "There are no events to import in that calendar."
+    );
+  }
   let imported = 0;
   let updated = 0;
   for (let i = 0; i < events.length; i += BATCH) {
@@ -32,6 +38,7 @@ async function importIcs(text) {
     `${plural(imported, "event")} added, ${updated} updated.`,
     skipped > 0 && `${plural(skipped, "event")} couldn't be read.`,
     truncated && "Some very long series were cut short.",
+    "Events deleted from the file since an earlier import stay in Blades, so delete them here too.",
   ]
     .filter(Boolean)
     .join(" ");
@@ -47,7 +54,7 @@ export default function ImportButtons({ onImported }) {
   async function run(getText) {
     setBusy(true);
     try {
-      notifySuccess(await importIcs(await getText()));
+      notifySuccess(await importIcs(await getText()), 15_000);
     } finally {
       setBusy(false);
       onImported(); // also after a failure, which may have imported a part
@@ -57,7 +64,10 @@ export default function ImportButtons({ onImported }) {
   async function importFile(file) {
     if (!file) return;
     try {
-      await run(() => file.text());
+      await run(() => {
+        if (file.size > MAX_ICS_BYTES) throw new Error(TOO_LARGE); // before reading it into memory
+        return file.text();
+      });
     } catch (err) {
       notifyError("Couldn't import the calendar", err);
     } finally {

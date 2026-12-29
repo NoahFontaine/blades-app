@@ -5,6 +5,6 @@ export function notifyError(title, err) {
   notifications.show({ color: "red", title, message: err?.message || "Please try again.", autoClose: 8000 });
 }
 
-export function notifySuccess(message) {
-  notifications.show({ color: "teal", message });
+export function notifySuccess(message, autoClose = 4000) {
+  notifications.show({ color: "teal", message, autoClose });
 }

@@ -12,6 +12,11 @@ import Calendar from "./Calendar";
 
 vi.mock("../../api");
 vi.mock("../../lib/navigation");
+// jsdom has no workers; readIcs.test.js covers the real one
+vi.mock("../../lib/readIcs", async (original) => {
+  const { parseIcs } = await import("../../lib/ics");
+  return { ...(await original()), readIcs: async (text) => parseIcs(text) };
+});
 
 const ME = { id: "1", name: "Sam Rower" };
 const today = new Date();
@@ -215,9 +220,46 @@ describe("importing", () => {
   it("sends pasted events to the server and reloads", async () => {
     api.importEvents.mockResolvedValue({ imported: 1, updated: 0 });
     await paste(single);
-    expect(await screen.findByText("1 event added, 0 updated.")).toBeInTheDocument();
+    expect(await screen.findByText(/^1 event added, 0 updated\. Events deleted from the file/)).toBeInTheDocument();
     expect(api.importEvents.mock.calls[0][0]).toMatchObject([{ uid: "a", start: "2025-03-10T09:00:00.000Z" }]);
     expect(api.listEvents).toHaveBeenCalledTimes(2);
+  });
+
+  it("says how far it got when a later part fails, and reloads", async () => {
+    const many = Array.from(
+      { length: 1001 },
+      (_, i) => `BEGIN:VEVENT\r\nUID:${i}\r\nDTSTART:20250310T090000Z\r\nDURATION:PT1H\r\nEND:VEVENT`
+    ).join("\r\n");
+    api.importEvents
+      .mockResolvedValueOnce({ imported: 1000, updated: 0 })
+      .mockRejectedValueOnce(fail());
+    await paste(ics(many));
+    expect(
+      await screen.findByText(/Only 1000 of 1001 events were imported.*Server trouble/)
+    ).toBeInTheDocument();
+    expect(api.listEvents).toHaveBeenCalledTimes(2);
+  });
+
+  it("refuses a huge file", async () => {
+    await show();
+    const file = new File(["x"], "big.ics");
+    Object.defineProperty(file, "size", { value: 6 * 1024 * 1024 });
+    await userEvent.upload(document.querySelector('input[type="file"]'), file);
+    expect(await screen.findByText(/larger than 5 MB/)).toBeInTheDocument();
+    expect(api.importEvents).not.toHaveBeenCalled();
+  });
+
+  it("reloads the visible week when an import ends after moving on", async () => {
+    let finish;
+    api.importEvents.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    await show();
+    await userEvent.upload(document.querySelector('input[type="file"]'), new File([single], "a.ics"));
+    await waitFor(() => expect(api.importEvents).toHaveBeenCalled());
+    await userEvent.click(screen.getByLabelText("Next week"));
+    const visible = api.listEvents.mock.lastCall;
+    api.listEvents.mockClear();
+    await act(async () => finish({ imported: 1, updated: 0 }));
+    expect(api.listEvents.mock.calls).toEqual([visible]);
   });
 
   it("keeps the text when it can't be read", async () => {
@@ -255,6 +297,37 @@ describe("connections", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Sync now" }));
     expect(await screen.findByText(/Last synced/)).toBeInTheDocument();
     expect(api.listEvents).toHaveBeenCalledTimes(2);
+  });
+
+  it("reloads what is visible when a sync ends after moving to another week and view", async () => {
+    api.listConnections.mockResolvedValue([google()]);
+    let finish;
+    api.syncCalendar.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    await show();
+    await userEvent.click(await screen.findByRole("button", { name: "Sync now" }));
+    await userEvent.click(screen.getByLabelText("Next week"));
+    await userEvent.click(screen.getByText("Squad"));
+    const visible = api.listEvents.mock.lastCall;
+    expect(visible[0]).toMatchObject({
+      scope: "squad",
+      from: toOffsetIso(addDays(startOfWeek(today), 7)),
+    });
+    api.listEvents.mockClear();
+    await act(async () => finish(google({ last_synced_at: "2025-03-05T12:00:00Z" })));
+    expect(api.listEvents.mock.calls).toEqual([visible]);
+  });
+
+  it("keeps the connection, and says why, when disconnecting fails", async () => {
+    api.listConnections.mockResolvedValue([google()]);
+    api.disconnectCalendar.mockRejectedValueOnce(fail());
+    await show();
+    await userEvent.click(await screen.findByRole("button", { name: "Disconnect" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Disconnect" }));
+    expect(await screen.findByText("Server trouble")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Disconnect" })).toBeEnabled();
+    expect(screen.getByText("Connected")).toBeInTheDocument();
+    expect(api.listEvents).toHaveBeenCalledTimes(1);
   });
 
   it("offers to reconnect, with the reason", async () => {

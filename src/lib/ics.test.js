@@ -5,7 +5,7 @@ const NOW = new Date("2025-03-05T12:00:00Z");
 const event = (...lines) => ["BEGIN:VEVENT", ...lines, "END:VEVENT"].join("\r\n");
 const calendar = (...parts) =>
   ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:test", ...parts, "END:VCALENDAR", ""].join("\r\n");
-const read = (...parts) => parseIcs(calendar(...parts), NOW);
+const read = (...parts) => parseIcs(calendar(...parts), { now: NOW, localZone: "America/New_York" });
 
 // A made-up zone name, so only the definition in the file can explain it: UTC+2, or +3 in summer
 const CLUB_ZONE = `BEGIN:VTIMEZONE
@@ -89,7 +89,10 @@ describe("parseIcs", () => {
       "2025-03-25T10:00:00.000Z",
     ]);
     expect(new Set(events.map((e) => e.uid)).size).toBe(3);
-    const later = parseIcs(calendar(series), new Date("2025-03-20T12:00:00Z")).events;
+    const later = parseIcs(calendar(series), {
+      now: new Date("2025-03-20T12:00:00Z"),
+      localZone: "America/New_York",
+    }).events;
     expect(later.map((e) => e.uid)).toEqual(events.map((e) => e.uid));
   });
 
@@ -125,6 +128,68 @@ describe("parseIcs", () => {
     expect(truncated).toBe(true);
   });
 
+  describe.each([
+    ["a zone the file doesn't define", ";TZID=America/New_York"],
+    ["an unknown zone, read as local", ";TZID=Somewhere"],
+    ["no zone, read as local", ""],
+  ])("a series in %s", (_name, zone) => {
+    const series = (...lines) =>
+      event("UID:s", `DTSTART${zone}:20250304T190000`, "DURATION:PT1H", ...lines);
+    const starts = (...parts) => read(...parts).events.map((e) => e.start);
+
+    it("honours exclusions in UTC", () => {
+      expect(starts(series("RRULE:FREQ=DAILY;COUNT=3", "EXDATE:20250306T000000Z"))).toEqual([
+        "2025-03-05T00:00:00.000Z",
+        "2025-03-07T00:00:00.000Z",
+      ]);
+    });
+
+    it("honours a moved occurrence named in UTC", () => {
+      const moved = event(
+        "UID:s",
+        "RECURRENCE-ID:20250306T000000Z",
+        "DTSTART:20250306T150000Z",
+        "DURATION:PT1H"
+      );
+      expect(starts(series("RRULE:FREQ=DAILY;COUNT=2"), moved)).toEqual([
+        "2025-03-05T00:00:00.000Z",
+        "2025-03-06T15:00:00.000Z",
+      ]);
+    });
+
+    it.each(["20250307T000000Z", "20250306T190000", "20250306"])(
+      "includes the last day of UNTIL=%s",
+      (until) => {
+        expect(starts(series(`RRULE:FREQ=DAILY;UNTIL=${until}`))).toEqual([
+          "2025-03-05T00:00:00.000Z",
+          "2025-03-06T00:00:00.000Z",
+          "2025-03-07T00:00:00.000Z",
+        ]);
+      }
+    );
+  });
+
+  it.each([
+    ["an absurd end", "UID:x", "DTSTART:20250310T090000Z", "DTEND:99991231T235959Z"],
+    ["an absurd duration", "UID:x", "DTSTART:20250310T090000Z", "DURATION:P9999999D"],
+    ["a start before 1900", "UID:x", "DTSTART;VALUE=DATE:00010101", "DTEND;VALUE=DATE:20250101"],
+    ["a very long id", `UID:${"x".repeat(1001)}`, "DTSTART:20250310T090000Z"],
+  ])("skips and counts %s", (_name, ...lines) => {
+    const { events, skipped } = read(event(...lines), event("UID:ok", "DTSTART:20250310T090000Z"));
+    expect(events.map((e) => e.uid)).toEqual(["ok"]);
+    expect(skipped).toBe(1);
+  });
+
+  it("refuses more events than the limit", () => {
+    const many = Array.from({ length: 5001 }, (_, i) => event(`UID:${i}`, "DTSTART:20250310T090000Z"));
+    expect(() => read(...many)).toThrow("more than 5000 events");
+  });
+
+  it("cuts long texts without splitting an emoji", () => {
+    const { events } = read(event("UID:a", "DTSTART:20250310T090000Z", `SUMMARY:${"a".repeat(199)}🚣`));
+    expect(events[0].title).toBe("a".repeat(199));
+  });
+
   it("skips what it can't read and keeps the rest", () => {
     const { events, skipped } = read(
       event("UID:a", "SUMMARY:No start"),
@@ -135,6 +200,6 @@ describe("parseIcs", () => {
   });
 
   it.each(["", "hello", "<html></html>"])("rejects %o", (text) =>
-    expect(() => parseIcs(text, NOW)).toThrow("isn't a valid .ics calendar")
+    expect(() => parseIcs(text)).toThrow("isn't a valid .ics calendar")
   );
 });

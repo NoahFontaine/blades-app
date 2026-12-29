@@ -718,7 +718,8 @@ describe("club membership", () => {
       await userEvent.click(within(dialog).getByRole("button", { name: "Remove from club" }));
       expect(await within(dialog).findByText("Listed coaches can't be removed")).toBeInTheDocument();
 
-      api.removeMember.mockResolvedValueOnce(null);
+      expect(dialog).toHaveTextContent(/removes alex@example.com.*calendar connections are deleted/);
+      api.removeMember.mockRejectedValueOnce(new ApiError("Not found", 404)); // another coach was faster
       await userEvent.click(within(dialog).getByRole("button", { name: "Remove from club" }));
       expect(api.removeMember).toHaveBeenLastCalledWith("2");
       const next = await screen.findByRole("dialog", { name: "Alex Cox was removed" });

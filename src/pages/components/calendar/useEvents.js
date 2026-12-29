@@ -25,7 +25,7 @@ export function useEvents({ weekStart, scope, squad, owner }) {
   const changes = useRef(0);
   const view = scope && `${scope}/${squad ?? ""}`;
 
-  const refresh = useCallback(async () => {
+  const load = useCallback(async () => {
     const thisLoad = ++latestLoad.current;
     const isCurrent = () => latestLoad.current === thisLoad;
     setError(null);
@@ -54,9 +54,14 @@ export function useEvents({ weekStart, scope, squad, owner }) {
     }
   }, [view, weekStart, scope, squad]);
 
+  // `refresh` always reloads what is visible when it is called. Work that started earlier, such as a
+  // sync, may hold on to it while the user moves to another week or view.
+  const currentLoad = useRef(load);
   useEffect(() => {
-    refresh(); // also makes a running load for the previous week or view obsolete
-  }, [refresh]);
+    currentLoad.current = load;
+    load(); // also makes a running load for the previous week or view obsolete
+  }, [load]);
+  const refresh = useCallback(() => currentLoad.current(), []);
 
   const actions = useMemo(() => {
     async function change(operation, send, apply) {

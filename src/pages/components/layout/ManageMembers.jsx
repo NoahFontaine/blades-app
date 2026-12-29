@@ -213,13 +213,19 @@ function MemberArea({ onLockChange }) {
           confirmLabel="Remove from club"
           onClose={close}
           onConfirm={async () => {
-            await removeMember(member.id);
+            try {
+              await removeMember(member.id);
+            } catch (err) {
+              if (err.status !== 404) throw err; // already removed, for example by another coach
+            }
             setMembers((prev) => prev.filter((m) => m.id !== member.id));
             setQuestion({ type: "suggest-replace", member });
           }}
         >
-          They lose access to Blades, their squad and any coach role. Their own workouts and events are
-          kept, and come back if they join again.
+          This removes {member.email || "a member without an email address"} from the club. They lose
+          access to Blades, their squad and any coach role, and their calendar connections are deleted
+          with the synced events. Their workouts and own events are kept, and come back if they join
+          again.
         </ConfirmDialog>
       )}
       {question?.type === "suggest-replace" && (
