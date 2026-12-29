@@ -18,6 +18,7 @@ import Connections from "./calendar/Connections";
 import DayList from "./calendar/DayList";
 import EventDialog from "./calendar/EventDialog";
 import ImportButtons from "./calendar/ImportButtons";
+import { useConnections } from "./calendar/useConnections";
 import { useEvents } from "./calendar/useEvents";
 import WeekGrid from "./calendar/WeekGrid";
 import LoadError from "./LoadError";
@@ -61,6 +62,8 @@ export default function Calendar() {
     squad: scope === "squad" ? group : undefined,
     owner,
   });
+
+  const connections = useConnections(refresh); // here, so syncing goes on in the squad view
 
   const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)), [weekStart]);
 
@@ -153,7 +156,7 @@ export default function Calendar() {
         </Group>
       </Group>
 
-      {mine && <Connections onEventsChanged={refresh} />}
+      {mine && <Connections {...connections} />}
       {error && (
         <LoadError title="Couldn't load events" message={error.message} onRetry={refresh} />
       )}

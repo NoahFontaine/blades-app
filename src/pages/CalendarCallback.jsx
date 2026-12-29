@@ -5,6 +5,29 @@ import { completeCalendar } from "../api";
 import { PROVIDER_NAMES, takeCalendarCallback } from "../lib/calendarCallback";
 import { notifyError, notifySuccess } from "../lib/notify";
 
+// Outlook also answers "access_denied" when an administrator has to approve the app, so the
+// user's own "no" can't be told apart from that.
+const ADMIN_HINT =
+  "If Microsoft said that an administrator must approve Blades, ask the IT administrator of your school or organisation to do so first. You can also connect a personal account.";
+
+function refusal(provider, error) {
+  const name = PROVIDER_NAMES[provider];
+  const refused = error === "access_denied" || error === "consent_required";
+  const title = refused ? `${name} wasn't connected` : `Couldn't connect ${name}`;
+  if (provider === "outlook") {
+    const what = refused
+      ? "Access wasn't allowed, so nothing was changed."
+      : "Outlook reported a problem. Try connecting again.";
+    return { title, message: `${what} ${ADMIN_HINT}` };
+  }
+  return {
+    title,
+    message: refused
+      ? "You cancelled, so nothing was changed."
+      : `${name} reported a problem. Try connecting again.`,
+  };
+}
+
 /** Finishes connecting a calendar after Google or Outlook sends the user back. */
 export default function CalendarCallback() {
   const { provider } = useParams();
@@ -25,12 +48,8 @@ export default function CalendarCallback() {
         navigate("/crew", { replace: true });
         return;
       }
-      if (callback.error === "access_denied") {
-        setProblem({ title: `${name} wasn't connected`, message: "You cancelled, so nothing was changed." });
-        return;
-      }
       if (callback.error || !callback.code || !callback.state) {
-        setProblem({ title: `Couldn't connect ${name}`, message: `${name} reported a problem. Try connecting again.` });
+        setProblem(refusal(provider, callback.error));
         return;
       }
       let connection;

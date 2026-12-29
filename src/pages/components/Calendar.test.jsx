@@ -66,6 +66,7 @@ beforeEach(() => {
   notifications.clean();
   api.listEvents.mockReset().mockResolvedValue([event()]);
   api.listConnections.mockReset().mockResolvedValue([]);
+  api.syncCalendar.mockReset().mockImplementation(async (provider) => google({ provider }));
 });
 
 describe("events", () => {
@@ -296,14 +297,14 @@ describe("connections", () => {
     await show();
     await userEvent.click(await screen.findByRole("button", { name: "Sync now" }));
     expect(await screen.findByText(/Last synced/)).toBeInTheDocument();
-    expect(api.listEvents).toHaveBeenCalledTimes(2);
+    expect(api.listEvents).toHaveBeenCalledTimes(3); // on opening, after the automatic sync, after this one
   });
 
   it("reloads what is visible when a sync ends after moving to another week and view", async () => {
     api.listConnections.mockResolvedValue([google()]);
+    await show();
     let finish;
     api.syncCalendar.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
-    await show();
     await userEvent.click(await screen.findByRole("button", { name: "Sync now" }));
     await userEvent.click(screen.getByLabelText("Next week"));
     await userEvent.click(screen.getByText("Squad"));
@@ -327,7 +328,7 @@ describe("connections", () => {
     expect(await screen.findByText("Server trouble")).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Disconnect" })).toBeEnabled();
     expect(screen.getByText("Connected")).toBeInTheDocument();
-    expect(api.listEvents).toHaveBeenCalledTimes(1);
+    expect(api.listEvents).toHaveBeenCalledTimes(2); // on opening and after the automatic sync
   });
 
   it("offers to reconnect, with the reason", async () => {
@@ -349,5 +350,135 @@ describe("connections", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Disconnect" }));
     expect(api.disconnectCalendar).toHaveBeenCalledWith("google");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+});
+
+describe("automatic sync", () => {
+  const outlook = (over) => google({ provider: "outlook", ...over });
+  const synced = { last_synced_at: "2025-03-05T12:00:00Z" };
+  const panel = (name) => within(screen.getByRole("group", { name }));
+  const popups = () => document.querySelectorAll(".mantine-Notification-root");
+
+  function deferred() {
+    let settle;
+    const promise = new Promise((resolve, reject) => (settle = { resolve, reject }));
+    return { promise, ...settle };
+  }
+
+  async function becomeVisible(minutesLater) {
+    vi.spyOn(Date, "now").mockReturnValue(today.getTime() + 60_000 + minutesLater * 60_000);
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+  }
+
+  it("shows saved events at once, then refreshes once after all syncs", async () => {
+    api.listConnections.mockResolvedValue([google(), outlook()]);
+    const [first, second] = [deferred(), deferred()];
+    api.syncCalendar.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    await show();
+    expect(block("Physio")).toBeTruthy();
+    expect(api.syncCalendar.mock.calls.map(([provider]) => provider)).toEqual(["google", "outlook"]);
+    expect(panel("Outlook").getByText("Syncing…")).toBeInTheDocument();
+    expect(panel("Outlook").getByRole("button", { name: "Sync now" })).toBeDisabled();
+    await act(async () => first.resolve(google(synced)));
+    expect(api.listEvents).toHaveBeenCalledTimes(1);
+    await act(async () => second.resolve(outlook(synced)));
+    expect(api.listEvents).toHaveBeenCalledTimes(2);
+    expect(panel("Outlook").getByText(/Last synced Mar 5/)).toBeInTheDocument();
+    expect(panel("Outlook").getByRole("button", { name: "Sync now" })).toBeEnabled();
+  });
+
+  it("leaves out calendars that are unconfigured, not connected or need reconnecting", async () => {
+    api.listConnections.mockResolvedValue([google({ needs_reconnect: true }), outlook({ configured: false })]);
+    await show();
+    await becomeVisible(20);
+    api.listConnections.mockResolvedValue([google({ connected: false })]);
+    await becomeVisible(40);
+    expect(api.listConnections).toHaveBeenCalledTimes(3);
+    expect(api.syncCalendar).not.toHaveBeenCalled();
+    expect(api.listEvents).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a failure in the panel only, and still refreshes for the other calendar", async () => {
+    api.listConnections.mockResolvedValue([google(), outlook()]);
+    api.syncCalendar.mockImplementation(async (provider) => {
+      if (provider === "outlook") throw new ApiError("Outlook is too busy, try again later", 502);
+      return google(synced);
+    });
+    await show();
+    expect(panel("Outlook").getByText("Outlook is too busy, try again later")).toBeInTheDocument();
+    expect(api.listEvents).toHaveBeenCalledTimes(2);
+    expect(popups()).toHaveLength(0);
+  });
+
+  it("does not refresh when nothing was synced", async () => {
+    api.listConnections.mockResolvedValue([google()]);
+    api.syncCalendar.mockRejectedValue(fail());
+    await show();
+    expect(panel("Google Calendar").getByText("Server trouble")).toBeInTheDocument();
+    expect(api.listEvents).toHaveBeenCalledTimes(1);
+  });
+
+  it("explains a missing administrator approval and offers to reconnect", async () => {
+    const last_error = "Outlook access was not approved. Its IT administrator may have to approve Blades first";
+    api.listConnections.mockResolvedValue([outlook()]);
+    api.syncCalendar.mockResolvedValue(outlook({ needs_reconnect: true, last_error }));
+    await show();
+    expect(panel("Outlook").getByText(last_error)).toBeInTheDocument();
+    expect(panel("Outlook").getByRole("button", { name: "Reconnect" })).toBeEnabled();
+  });
+
+  it("syncs again when the tab becomes visible, but only after 15 minutes", async () => {
+    api.listConnections.mockResolvedValue([google()]);
+    await show();
+    await becomeVisible(5);
+    expect(api.syncCalendar).toHaveBeenCalledTimes(1);
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    await becomeVisible(16);
+    expect(api.syncCalendar).toHaveBeenCalledTimes(1);
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    await becomeVisible(16);
+    expect(api.syncCalendar).toHaveBeenCalledTimes(2);
+    await becomeVisible(20);
+    expect(api.syncCalendar).toHaveBeenCalledTimes(2);
+  });
+
+  it("never overlaps a manual sync", async () => {
+    api.listConnections.mockResolvedValue([google()]);
+    await show();
+    const manual = deferred();
+    api.syncCalendar.mockReturnValueOnce(manual.promise);
+    await userEvent.click(screen.getByRole("button", { name: "Sync now" }));
+    await becomeVisible(20);
+    expect(api.syncCalendar).toHaveBeenCalledTimes(2);
+    await act(async () => manual.resolve(google(synced)));
+    await becomeVisible(20);
+    expect(api.syncCalendar).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not bring back a calendar that was disconnected during the sync", async () => {
+    api.listConnections.mockResolvedValueOnce([google()]).mockResolvedValue([google({ connected: false })]);
+    const automatic = deferred();
+    api.syncCalendar.mockReturnValueOnce(automatic.promise);
+    await show();
+    await userEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Disconnect" }));
+    await act(async () => automatic.resolve(google(synced)));
+    expect(screen.getByText("Not connected")).toBeInTheDocument();
+  });
+
+  it("goes on in the squad view", async () => {
+    api.listConnections.mockResolvedValue([google()]);
+    const automatic = deferred();
+    api.syncCalendar.mockReturnValueOnce(automatic.promise);
+    await show();
+    await userEvent.click(screen.getByText("Squad"));
+    await act(async () => automatic.resolve(google(synced)));
+    expect(api.listEvents.mock.lastCall[0].scope).toBe("squad");
+    expect(api.listEvents).toHaveBeenCalledTimes(3);
+    await userEvent.click(screen.getByText("My calendar"));
+    expect(api.syncCalendar).toHaveBeenCalledTimes(1);
   });
 });

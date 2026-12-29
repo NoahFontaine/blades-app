@@ -1,4 +1,5 @@
 // Google and Outlook send the user back to /calendar/callback/<provider>?code=...&state=...
+// or with ?error=...&error_description=... The description is ignored: anyone could write it in a link.
 // Those values are taken out of the address bar before anything else runs, and kept in this tab's
 // sessionStorage, so they survive a sign-in and never reach another site in a Referer header.
 const KEY = "blades_calendar_callback";

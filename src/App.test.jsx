@@ -574,6 +574,19 @@ describe("calendar callback", () => {
     expect(window.location.pathname).toBe("/crew");
   });
 
+  it.each(["access_denied", "consent_required", "server_error"])(
+    "explains Outlook's %s, also as a missing administrator approval, in our own words",
+    async (error) => {
+      open(`/calendar/callback/outlook?error=${error}&error_description=<b>Call+555</b>&state=s`);
+      expect(window.location.search).toBe("");
+      expect(JSON.stringify({ ...sessionStorage })).not.toContain("555");
+      emit(fbUser());
+      expect(await screen.findByRole("alert")).toHaveTextContent(/Outlook.*administrator must approve Blades/);
+      expect(document.body).not.toHaveTextContent("555");
+      expect(api.completeCalendar).not.toHaveBeenCalled();
+    }
+  );
+
   it("says so when it connected but the first sync failed", async () => {
     api.completeCalendar.mockResolvedValue({ ...connected, last_error: "Google is unavailable" });
     open(CALLBACK);

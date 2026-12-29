@@ -1,9 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { Badge, Button, Group, Modal, Paper, Stack, Text } from "@mantine/core";
-import { connectCalendar, disconnectCalendar, listConnections, syncCalendar } from "../../../api";
 import { PROVIDER_NAMES } from "../../../lib/calendarCallback";
-import { goToSite } from "../../../lib/navigation";
-import { notifyError } from "../../../lib/notify";
 
 function status({ connected, needs_reconnect }) {
   if (needs_reconnect) return { color: "orange", label: "Reconnect needed" };
@@ -24,61 +21,24 @@ function syncedText({ connected, needs_reconnect, last_synced_at }) {
   return `Last synced ${when}`;
 }
 
-/** `onEventsChanged` is called when a sync or disconnect may have changed the calendar. */
-export default function Connections({ onEventsChanged }) {
-  const [connections, setConnections] = useState([]);
-  const [error, setError] = useState(null);
-  const [busy, setBusy] = useState(null); // for example "google/sync"
+/** The connections panel. Takes the result of useConnections. */
+export default function Connections({
+  connections,
+  error,
+  busy,
+  syncing,
+  retry,
+  connect,
+  sync,
+  disconnect,
+}) {
   const [toDisconnect, setToDisconnect] = useState(null);
-
-  const load = useCallback(async () => {
-    setError(null);
-    try {
-      setConnections(await listConnections());
-    } catch (err) {
-      setError(err);
-    }
-  }, []);
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  async function run(provider, action, work) {
-    setBusy(`${provider}/${action}`);
-    try {
-      await work();
-    } catch (err) {
-      notifyError(`Couldn't ${action} ${PROVIDER_NAMES[provider]}`, err);
-      load(); // the connection itself may have changed, for example to "reconnect needed"
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  const connect = (provider) =>
-    run(provider, "connect", async () => goToSite((await connectCalendar(provider)).connect_url));
-
-  const sync = (provider) =>
-    run(provider, "sync", async () => {
-      const updated = await syncCalendar(provider);
-      setConnections((list) => list.map((c) => (c.provider === provider ? updated : c)));
-      onEventsChanged();
-    });
-
-  const disconnect = (provider) =>
-    run(provider, "disconnect", async () => {
-      await disconnectCalendar(provider);
-      setToDisconnect(null);
-      onEventsChanged();
-      await load();
-    });
 
   if (error) {
     return (
       <Group gap="xs" mb="sm">
         <Text size="xs" c="red">Couldn't load your calendar connections. {error.message}</Text>
-        <Button size="compact-xs" variant="subtle" onClick={load}>Try again</Button>
+        <Button size="compact-xs" variant="subtle" onClick={retry}>Try again</Button>
       </Group>
     );
   }
@@ -102,11 +62,18 @@ export default function Connections({ onEventsChanged }) {
                 <Group gap="xs">
                   <Text size="sm" fw={600}>{name}</Text>
                   <Badge size="xs" radius="sm" variant="light" color={color}>{label}</Badge>
-                  <Text size="xs" c="dimmed">{syncedText(connection)}</Text>
+                  <Text size="xs" c="dimmed">
+                    {syncing.includes(provider) ? "Syncing…" : syncedText(connection)}
+                  </Text>
                 </Group>
                 <Group gap={6}>
                   {connected && !needs_reconnect ? (
-                    <Button {...button("sync")} variant="light" onClick={() => sync(provider)}>
+                    <Button
+                      {...button("sync")}
+                      disabled={busy !== null || syncing.length > 0}
+                      variant="light"
+                      onClick={() => sync(provider)}
+                    >
                       Sync now
                     </Button>
                   ) : (
@@ -148,7 +115,11 @@ export default function Connections({ onEventsChanged }) {
             <Button variant="subtle" disabled={busy !== null} onClick={() => setToDisconnect(null)}>
               Cancel
             </Button>
-            <Button color="red" loading={busy !== null} onClick={() => disconnect(toDisconnect)}>
+            <Button
+              color="red"
+              loading={busy !== null}
+              onClick={() => disconnect(toDisconnect, () => setToDisconnect(null))}
+            >
               Disconnect
             </Button>
           </Group>
