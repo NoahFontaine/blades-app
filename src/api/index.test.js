@@ -57,6 +57,11 @@ beforeEach(async () => {
 it.each([
   ["PUT /me", () => api.putMe({ name: "Sam" }), { name: "Sam" }],
   ["PATCH /me", () => api.patchMe({ squad: null }), { squad: null }],
+  ["GET /me", () => api.getMe()],
+  ["POST /join", () => api.joinClub("ABCDE"), { code: "ABCDE" }],
+  ["GET /invite", () => api.getInvite()],
+  ["POST /invite/rotate", () => api.rotateInvite()],
+  ["DELETE /users/7/membership", () => api.removeMember("7")],
   ["GET /users", () => api.listUsers()],
   ["PATCH /users/a%2Fb/role", () => api.setUserRole("a/b", "coach"), { role: "coach" }],
   ["GET /workouts?scope=me&limit=1000", () => api.listWorkouts({ scope: "me", limit: 1000 })],
@@ -90,4 +95,16 @@ it("doesn't call the API when signed out", async () => {
   await firebase.signOut();
   await expect(api.listUsers()).rejects.toMatchObject({ status: 401 });
   expect(calls).toEqual([]);
+});
+
+it("checks membership after a 403, except for a wrong invite code", async () => {
+  const listener = vi.fn(async () => true);
+  const stop = api.onForbidden(listener);
+  apiStatuses = [403];
+  await expect(api.listUsers()).rejects.toMatchObject({ status: 403, removedFromClub: true });
+  apiStatuses = [403, 500];
+  await expect(api.joinClub("x")).rejects.toMatchObject({ status: 403 });
+  await expect(api.listUsers()).rejects.toMatchObject({ status: 500 });
+  expect(listener).toHaveBeenCalledTimes(1);
+  stop();
 });

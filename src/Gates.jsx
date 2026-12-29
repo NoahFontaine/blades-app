@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { Button, Center, Group, Loader, Stack, Text, Title } from "@mantine/core";
-import { Navigate } from "react-router-dom";
+import { Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "./authContext";
 import { pendingCallbackPath } from "./lib/calendarCallback";
+import JoinClub from "./pages/JoinClub";
 import { useProfile } from "./profileContext";
 
 function LoadingScreen() {
@@ -42,21 +43,24 @@ function RetryScreen() {
   );
 }
 
-/** Shows its children only to a signed-in user whose Blades profile has loaded. */
+/** Shows its children only to a signed-in club member whose Blades profile has loaded. */
 export function RequireAuth({ children }) {
   const { user, initializing } = useAuth();
-  const { status } = useProfile();
+  const { status, profile } = useProfile();
+  const { pathname } = useLocation();
   if (initializing) return <LoadingScreen />;
-  if (!user) return <Navigate to="/signin" replace />;
+  if (!user) return <Navigate to="/signin" replace state={{ from: pathname }} />;
   if (status === "error") return <RetryScreen />;
   if (status === "loading") return <LoadingScreen />;
+  if (!profile.member) return <JoinClub />;
   return children;
 }
 
-/** For the sign-in page: signed-in users go to /home, or finish connecting a calendar. */
+/** For the sign-in page: signed-in users go to the page they came for, or /home. */
 export function SignedOutOnly({ children }) {
   const { user, initializing } = useAuth();
+  const { state } = useLocation();
   if (initializing) return <LoadingScreen />;
-  if (user) return <Navigate to={pendingCallbackPath() ?? "/home"} replace />;
+  if (user) return <Navigate to={pendingCallbackPath() ?? state?.from ?? "/home"} replace />;
   return children;
 }

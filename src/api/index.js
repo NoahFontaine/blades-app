@@ -12,14 +12,45 @@ async function getToken(forceRefresh) {
   }
 }
 
-export const request = createApiClient({ baseUrl: import.meta.env.VITE_API_BASE, getToken });
+const send = createApiClient({ baseUrl: import.meta.env.VITE_API_BASE, getToken });
+
+let forbiddenListener = null;
+
+/**
+ * `listener` runs after a 403 and resolves to whether the user turns out to be no longer in the club.
+ * Such errors get `removedFromClub: true`, because the app then shows the invite screen instead.
+ */
+export function onForbidden(listener) {
+  forbiddenListener = listener;
+  return () => {
+    if (forbiddenListener === listener) forbiddenListener = null;
+  };
+}
+
+export async function request(path, options) {
+  try {
+    return await send(path, options);
+  } catch (err) {
+    // For /join a 403 is a wrong code
+    if (err.status === 403 && path !== "/join" && forbiddenListener) {
+      err.removedFromClub = await forbiddenListener();
+    }
+    throw err;
+  }
+}
 
 // Endpoints from BladeAPI/API_CONTRACT.md
+export const getMe = () => request("/me");
 export const putMe = (body) => request("/me", { method: "PUT", body });
 export const patchMe = (body) => request("/me", { method: "PATCH", body });
+export const joinClub = (code) => request("/join", { method: "POST", body: { code } });
 export const listUsers = () => request("/users");
 export const setUserRole = (id, role) =>
   request(`/users/${encodeURIComponent(id)}/role`, { method: "PATCH", body: { role } });
+export const removeMember = (id) =>
+  request(`/users/${encodeURIComponent(id)}/membership`, { method: "DELETE" });
+export const getInvite = () => request("/invite");
+export const rotateInvite = () => request("/invite/rotate", { method: "POST" });
 
 export const listWorkouts = (query) => request("/workouts", { query });
 export const createWorkout = (body) => request("/workouts", { method: "POST", body });

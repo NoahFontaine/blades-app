@@ -2,19 +2,19 @@ import { useState } from "react";
 import { Avatar, Badge, Box, Button, Group, Modal, Text, TextInput, rem } from "@mantine/core";
 import { useAuth } from "../../../authContext";
 import { NAME_MAX } from "../../../lib/names";
-import { notifyError, notifySuccess } from "../../../lib/notify";
+import { notifyError } from "../../../lib/notify";
 import { SQUADS, squadColor } from "../../../lib/squads";
 import { useProfile } from "../../../profileContext";
+import VerifyEmail from "../VerifyEmail";
 
 export default function ProfileModal({ opened, onClose, initials }) {
-  const { signout, resendVerification, refreshVerification } = useAuth();
-  const { profile, isCoach, updateProfile, refreshProfile } = useProfile();
+  const { signout } = useAuth();
+  const { profile, isCoach, updateProfile } = useProfile();
   const [saving, setSaving] = useState(false);
-  const [checking, setChecking] = useState(false);
   const [newName, setNewName] = useState(null); // null while not editing
 
   function close() {
-    if (saving || checking) return;
+    if (saving) return;
     setNewName(null);
     onClose();
   }
@@ -39,34 +39,6 @@ export default function ProfileModal({ opened, onClose, initials }) {
 
   function chooseSquad(squad) {
     if (squad !== profile.squad) save({ squad }, "Couldn't save your squad");
-  }
-
-  async function resend() {
-    setChecking(true);
-    try {
-      await resendVerification();
-      notifySuccess(`Verification email sent to ${profile.email}.`);
-    } catch (err) {
-      notifyError("Couldn't send the email", err);
-    } finally {
-      setChecking(false);
-    }
-  }
-
-  async function checkVerified() {
-    setChecking(true);
-    try {
-      if (!(await refreshVerification())) {
-        notifyError("Not verified yet", { message: "Open the link in the email we sent you first." });
-        return;
-      }
-      await refreshProfile();
-      notifySuccess("Email verified.");
-    } catch (err) {
-      notifyError("Couldn't check your email status", err);
-    } finally {
-      setChecking(false);
-    }
   }
 
   return (
@@ -113,12 +85,7 @@ export default function ProfileModal({ opened, onClose, initials }) {
           {profile.email && !profile.email_verified && (
             <Group gap={6} mt={4}>
               <Text size="xs" c="orange">Email not verified</Text>
-              <Button size="compact-xs" variant="subtle" disabled={checking} onClick={resend}>
-                Send email again
-              </Button>
-              <Button size="compact-xs" variant="subtle" disabled={checking} onClick={checkVerified}>
-                I've verified it
-              </Button>
+              <VerifyEmail />
             </Group>
           )}
           <Group gap={6} mt={8} role="group" aria-label="Squad">

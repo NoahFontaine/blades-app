@@ -3,7 +3,7 @@ import { Button, Center, Loader, Stack, Text, Title } from "@mantine/core";
 import { useNavigate, useParams } from "react-router-dom";
 import { completeCalendar } from "../api";
 import { PROVIDER_NAMES, takeCalendarCallback } from "../lib/calendarCallback";
-import { notifySuccess } from "../lib/notify";
+import { notifyError, notifySuccess } from "../lib/notify";
 
 /** Finishes connecting a calendar after Google or Outlook sends the user back. */
 export default function CalendarCallback() {
@@ -33,13 +33,19 @@ export default function CalendarCallback() {
         setProblem({ title: `Couldn't connect ${name}`, message: `${name} reported a problem. Try connecting again.` });
         return;
       }
+      let connection;
       try {
-        await completeCalendar(provider, { code: callback.code, state: callback.state });
+        connection = await completeCalendar(provider, { code: callback.code, state: callback.state });
       } catch (err) {
         setProblem({ title: `Couldn't connect ${name}`, message: err.message });
         return;
       }
-      notifySuccess(`${name} is connected.`);
+      if (connection.last_error) {
+        // The calendar page shows the connection with the same reason and a way to try again.
+        notifyError(`${name} is connected, but its first sync failed`, { message: connection.last_error });
+      } else {
+        notifySuccess(`${name} is connected.`);
+      }
       navigate("/crew", { replace: true });
     }
     finish();

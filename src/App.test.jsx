@@ -66,6 +66,7 @@ const profile = (over) => ({
   email_verified: true,
   squad: "M1",
   role: "athlete",
+  member: true,
   photo_url: null,
   ...over,
 });
@@ -115,6 +116,7 @@ beforeEach(() => {
   api.listWorkouts.mockResolvedValue([]);
   api.listEvents.mockResolvedValue([]);
   api.listConnections.mockResolvedValue([]);
+  api.getInvite.mockResolvedValue({ code: "ABCDE-FGHJK" });
 });
 
 describe("login gating", () => {
@@ -546,14 +548,19 @@ describe("calendar callback", () => {
     expect(JSON.stringify({ ...sessionStorage })).not.toContain("the-code");
   });
 
-  it("continues after the user has signed in", async () => {
+  it("continues after the user has signed in and joined", async () => {
     api.completeCalendar.mockResolvedValue(connected);
     open(CALLBACK);
     emit(null);
     await screen.findByRole("heading", { name: "Sign in" });
     expect(api.completeCalendar).not.toHaveBeenCalled();
     expect(window.location.href).not.toContain("the-code");
+    api.putMe.mockResolvedValue(profile({ member: false }));
     emit(fbUser());
+    await userEvent.type(await screen.findByLabelText("Invite code"), "abcde fghjk");
+    expect(api.completeCalendar).not.toHaveBeenCalled();
+    api.joinClub.mockResolvedValue(profile());
+    await userEvent.click(screen.getByRole("button", { name: "Join" }));
     await waitFor(() => expect(api.completeCalendar).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(window.location.pathname).toBe("/crew"));
   });
@@ -564,6 +571,15 @@ describe("calendar callback", () => {
     expect(await screen.findByText(/You cancelled/)).toBeInTheDocument();
     expect(api.completeCalendar).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Back to the calendar" }));
+    expect(window.location.pathname).toBe("/crew");
+  });
+
+  it("says so when it connected but the first sync failed", async () => {
+    api.completeCalendar.mockResolvedValue({ ...connected, last_error: "Google is unavailable" });
+    open(CALLBACK);
+    emit(fbUser());
+    expect(await screen.findByText("Google is unavailable")).toBeInTheDocument();
+    expect(screen.queryByText("Google Calendar is connected.")).toBeNull();
     expect(window.location.pathname).toBe("/crew");
   });
 
@@ -583,4 +599,133 @@ describe("calendar callback", () => {
       expect(api.completeCalendar).not.toHaveBeenCalled();
     }
   );
+});
+
+describe("club membership", () => {
+  const outsider = (over) => profile({ member: false, squad: null, ...over });
+
+  it.each(["/home", "/workouts", "/crew"])("asks for the invite code on %s, then shows it", async (path) => {
+    api.putMe.mockResolvedValue(outsider());
+    open(path);
+    emit(fbUser());
+    const input = await screen.findByLabelText("Invite code");
+    expect(api.listWorkouts).not.toHaveBeenCalled();
+    expect(api.listEvents).not.toHaveBeenCalled();
+    api.joinClub.mockResolvedValue(profile());
+    await userEvent.type(input, " ABCDE-FGHJK {Enter}");
+    await waitFor(() => expect(screen.queryByLabelText("Invite code")).toBeNull());
+    expect(api.joinClub).toHaveBeenCalledWith("ABCDE-FGHJK");
+    expect(window.location.pathname).toBe(path);
+  });
+
+  it("goes back to the wanted page after signing in and joining", async () => {
+    api.putMe.mockResolvedValue(outsider());
+    api.joinClub.mockResolvedValue(profile());
+    open("/workouts");
+    emit(null);
+    await screen.findByRole("heading", { name: "Sign in" });
+    emit(fbUser());
+    await userEvent.type(await screen.findByLabelText("Invite code"), "x{Enter}");
+    expect(await screen.findByRole("tab", { name: "My Workouts" })).toBeInTheDocument();
+  });
+
+  it.each([
+    [403, /isn't right/],
+    [429, /Too many wrong codes/],
+    [0, /Can't reach/],
+  ])("explains a %i, and still offers sign out", async (status, message) => {
+    api.putMe.mockResolvedValue(outsider());
+    open("/home");
+    emit(fbUser());
+    api.joinClub.mockRejectedValue(new ApiError("Can't reach the Blades server.", status));
+    await userEvent.type(await screen.findByLabelText("Invite code"), "wrong{Enter}");
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(firebaseAuth.signOut).toHaveBeenCalled();
+  });
+
+  it("lets a listed coach in once their email is verified", async () => {
+    const user = fbUser({ emailVerified: false });
+    user.reload.mockImplementation(async () => (user.emailVerified = true));
+    api.putMe.mockResolvedValueOnce(outsider({ email_verified: false }));
+    open("/home");
+    emit(user);
+    const button = await screen.findByRole("button", { name: "I've verified it" });
+    api.putMe.mockResolvedValueOnce(profile({ role: "coach" }));
+    await userEvent.click(button);
+    expect(await screen.findByText(/Welcome, Sam/)).toBeInTheDocument();
+  });
+
+  it.each([
+    [false, "Enter your invite code"],
+    [true, "Couldn't delete the workout"],
+  ])("after a 403, with member: %s, shows: %s", async (member, expected) => {
+    api.listWorkouts.mockResolvedValue([workout()]);
+    api.getMe.mockResolvedValue(profile({ member }));
+    open("/workouts");
+    emit(fbUser());
+    // As src/api/index.js does for a real 403
+    api.deleteWorkout.mockImplementation(async () => {
+      const error = new ApiError("No", 403);
+      error.removedFromClub = await api.onForbidden.mock.lastCall[0]();
+      throw error;
+    });
+    await userEvent.click(await screen.findByLabelText(/Delete Rowing workout/));
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
+    expect(await screen.findByText(expected)).toBeInTheDocument();
+    if (!member) expect(screen.queryByText("Couldn't delete the workout")).toBeNull();
+  });
+
+  describe("for coaches", () => {
+    const other = profile({ id: "2", name: "Alex Cox", email: "alex@example.com" });
+
+    async function openMembers() {
+      const me = profile({ role: "coach" });
+      api.putMe.mockResolvedValue(me);
+      api.listUsers.mockResolvedValue([me, other]);
+      open("/workouts");
+      emit(fbUser());
+      await userEvent.click(await screen.findByLabelText("Account menu"));
+      await userEvent.click(await screen.findByText("Manage members"));
+      await screen.findByText("ABCDE-FGHJK");
+    }
+
+    it("copies the code", async () => {
+      const user = userEvent.setup(); // provides a clipboard
+      await openMembers();
+      await user.click(screen.getByRole("button", { name: "Copy" }));
+      expect(await screen.findByText("Invite code copied.")).toBeInTheDocument();
+      expect(await navigator.clipboard.readText()).toBe("ABCDE-FGHJK");
+    });
+
+    it("replaces the code only after confirmation", async () => {
+      await openMembers();
+      await userEvent.click(screen.getByRole("button", { name: "Replace code" }));
+      const dialog = await screen.findByRole("dialog", { name: "Replace the invite code?" });
+      expect(api.rotateInvite).not.toHaveBeenCalled();
+      api.rotateInvite.mockResolvedValue({ code: "MNPQR-STVWX" });
+      await userEvent.click(within(dialog).getByRole("button", { name: "Replace code" }));
+      expect(await screen.findByText("MNPQR-STVWX")).toBeInTheDocument();
+    });
+
+    it("removes a member after confirmation, then suggests a new code", async () => {
+      await openMembers();
+      await userEvent.click(screen.getByRole("button", { name: "Remove from club" }));
+      const dialog = await screen.findByRole("dialog", { name: "Remove Alex Cox?" });
+      expect(api.removeMember).not.toHaveBeenCalled();
+
+      api.removeMember.mockRejectedValueOnce(new ApiError("Listed coaches can't be removed", 409));
+      await userEvent.click(within(dialog).getByRole("button", { name: "Remove from club" }));
+      expect(await within(dialog).findByText("Listed coaches can't be removed")).toBeInTheDocument();
+
+      api.removeMember.mockResolvedValueOnce(null);
+      await userEvent.click(within(dialog).getByRole("button", { name: "Remove from club" }));
+      expect(api.removeMember).toHaveBeenLastCalledWith("2");
+      const next = await screen.findByRole("dialog", { name: "Alex Cox was removed" });
+      expect(screen.queryByRole("group", { name: "Alex Cox" })).toBeNull();
+      await userEvent.click(within(next).getByRole("button", { name: "Keep code" }));
+      expect(api.rotateInvite).not.toHaveBeenCalled();
+      expect(screen.getByText("ABCDE-FGHJK")).toBeInTheDocument();
+    });
+  });
 });
