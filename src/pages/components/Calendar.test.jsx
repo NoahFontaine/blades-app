@@ -562,9 +562,19 @@ describe("hidden times", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
     api.listHiddenTimes.mockResolvedValue([hiddenTime()]);
+    api.listEvents.mockResolvedValue([]);
     await act(async () => finish(hiddenTime()));
     expect(block("Busy")).toBeUndefined();
     expect(screen.getByRole("button", { name: /Hidden times \(1\)/ })).toBeInTheDocument();
+  });
+
+  it("shows what the API left of the calendar after a removal", async () => {
+    await show();
+    await userEvent.click(removeButton());
+    // Meanwhile the event got longer in Google Calendar, so only its first hour is hidden.
+    api.listEvents.mockResolvedValue([synced({ id: "rest", start: at(10), end: at(12) })]);
+    await confirmRemoval();
+    await waitFor(() => expect(block("Busy")).toHaveTextContent(/10:00.*12:00/));
   });
 
   it("asks when the block in the week is clicked, and does nothing when cancelled", async () => {
@@ -612,6 +622,7 @@ describe("hidden times", () => {
     const shown = () => [...document.querySelectorAll(".cal-ev")].map((el) => el.textContent);
     const others = [expect.stringContaining("09:00 AM"), expect.stringContaining("03:00 PM")];
     await waitFor(() => expect(shown()).toEqual(others));
+    api.listEvents.mockReturnValue(new Promise(() => {})); // the reload afterwards is still running
     await act(async () => finish(hiddenTime()));
     expect(shown()).toEqual(others);
   });

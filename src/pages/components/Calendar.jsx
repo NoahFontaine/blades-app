@@ -100,6 +100,7 @@ export default function Calendar() {
     setToHide(null);
     try {
       await hide(event);
+      refresh(); // the hidden time may also have cut into another block, or one that just changed
     } catch (err) {
       const changed = err.status === 404;
       const name = PROVIDER_NAMES[event.source];
