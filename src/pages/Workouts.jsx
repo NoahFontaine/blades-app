@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { lazy, useState } from "react";
 import { Box, Container, UnstyledButton, useMantineTheme, rem } from "@mantine/core";
 import TopBar from "./components/layout/TopBar";
 import MyWorkouts from "./components/MyWorkouts";
-import TeamWorkouts from "./components/TeamWorkouts";
+import LazyPage from "../LazyPage";
+
+const TeamWorkouts = lazy(() => import("./components/TeamWorkouts")); // with the charts
 
 export default function Workouts() {
   const [view, setView] = useState("my");
@@ -122,7 +124,11 @@ export default function Workouts() {
           {view === "my" && <MyWorkouts />}
         </Box>
         <Box role="tabpanel" hidden={view !== "team"}>
-          {view === "team" && <TeamWorkouts />}
+          {view === "team" && (
+            <LazyPage>
+              <TeamWorkouts />
+            </LazyPage>
+          )}
         </Box>
       </Container>
     </Box>

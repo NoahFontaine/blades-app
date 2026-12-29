@@ -1,12 +1,15 @@
+import { lazy } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider } from "./Auth";
 import { RequireAuth, SignedOutOnly } from "./Gates";
+import LazyPage from "./LazyPage";
 import { ProfileProvider } from "./Profile";
 import SignOn from "./pages/SignOn";
 import Home from "./pages/Home.jsx";
-import Workouts from "./pages/Workouts.jsx";
-import Crew from "./pages/Crew.jsx";
 import CalendarCallback from "./pages/CalendarCallback.jsx";
+
+const Workouts = lazy(() => import("./pages/Workouts.jsx"));
+const Crew = lazy(() => import("./pages/Crew.jsx"));
 
 export default function App() {
   return (
@@ -35,7 +38,9 @@ export default function App() {
               path="/workouts"
               element={
                 <RequireAuth>
-                  <Workouts />
+                  <LazyPage key="workouts">
+                    <Workouts />
+                  </LazyPage>
                 </RequireAuth>
               }
             />
@@ -43,7 +48,9 @@ export default function App() {
               path="/crew"
               element={
                 <RequireAuth>
-                  <Crew />
+                  <LazyPage key="crew">
+                    <Crew />
+                  </LazyPage>
                 </RequireAuth>
               }
             />
