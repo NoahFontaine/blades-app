@@ -1,12 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createEvent, deleteEvent, listEvents, updateEvent } from "../../../api";
-import { fromApi } from "../../../lib/calendarEvents";
+import { createEvent, deleteEvent, hideTime, listEvents, updateEvent } from "../../../api";
+import { fromApi, timesForApi } from "../../../lib/calendarEvents";
 import { addDays, toOffsetIso } from "../../../lib/dates";
+
+/**
+ * Whether two synced events are the same block. Ids can't tell: once a part of a block is hidden,
+ * what is left of it may have the id of the hidden part.
+ */
+const sameBlock = (a, b) =>
+  a.source === b.source &&
+  a.user.id === b.user.id &&
+  a.allDay === b.allDay &&
+  +a.start === +b.start &&
+  +a.end === +b.end;
 
 /** Shows unfinished changes on top of what the server last returned. */
 function withPending(events, pending) {
   return pending.reduce((list, { type, id, event }) => {
     if (type === "create") return [...list, event];
+    if (type === "hide") return list.filter((e) => !sameBlock(e, event));
     if (type === "delete") return list.filter((e) => e.id !== id);
     return list.map((e) => (e.id === id ? { ...e, ...event } : e));
   }, events);
@@ -106,8 +118,19 @@ export function useEvents({ weekStart, scope, squad, owner }) {
             }),
           (events) => events.filter((e) => e.id !== id)
         ),
+      /** Removes a synced event from Blades. A 404 means the calendar changed, so it is reloaded. */
+      hide: (event) =>
+        change(
+          { type: "hide", event },
+          () =>
+            hideTime({ provider: event.source, ...timesForApi(event) }).catch(async (err) => {
+              if (err.status === 404) await refresh();
+              throw err;
+            }),
+          (events) => events.filter((e) => !sameBlock(e, event))
+        ),
     };
-  }, [owner]);
+  }, [owner, refresh]);
 
   const events = useMemo(
     () => withPending(state.view === view ? state.events : [], pending),

@@ -65,6 +65,11 @@ export const deleteEvent = (id) => request(`/events/${encodeURIComponent(id)}`, 
 export const importEvents = (events) =>
   request("/events/import", { method: "POST", body: { events } });
 
+export const listHiddenTimes = () => request("/hidden-times");
+export const hideTime = (body) => request("/hidden-times", { method: "POST", body });
+export const restoreHiddenTime = (id) =>
+  request(`/hidden-times/${encodeURIComponent(id)}`, { method: "DELETE" });
+
 export const listConnections = () => request("/calendar/connections");
 export const connectCalendar = (provider) =>
   request(`/calendar/${provider}/connect`, { method: "POST" });

@@ -1,12 +1,11 @@
-import { ActionIcon, Badge, Card, Group, ScrollArea, Stack, Text, useMantineTheme } from "@mantine/core";
+import { ActionIcon, Badge, Button, Card, Group, ScrollArea, Stack, Text, useMantineTheme } from "@mantine/core";
 import { IconTrash } from "@tabler/icons-react";
 import { describeTime, overlapsDay } from "../../../lib/calendarEvents";
 import { formatPlainDate, toPlainDate } from "../../../lib/dates";
-import { appearance } from "./appearance";
+import { appearance, canEdit, canHide } from "./appearance";
 
-export default function DayList({ day, events, myId, onEdit, onDelete }) {
+export default function DayList({ day, events, myId, onEdit, onDelete, onHide }) {
   const theme = useMantineTheme();
-  const canEdit = (event) => event.editable && event.user.id === myId;
   const shown = events
     .filter((event) => overlapsDay(event, day))
     .sort((a, b) => b.allDay - a.allDay || a.start - b.start);
@@ -17,9 +16,9 @@ export default function DayList({ day, events, myId, onEdit, onDelete }) {
         <Text fw={600} size="sm">
           {formatPlainDate(toPlainDate(day))} ({shown.length} event{shown.length !== 1 && "s"})
         </Text>
-        {shown.some(canEdit) && (
+        {shown.some((event) => canEdit(event, myId)) && (
           <Text size="xs" c="dimmed">
-            Click event block to edit
+            Click an event to edit it. Deleting is permanent.
           </Text>
         )}
       </Group>
@@ -32,6 +31,7 @@ export default function DayList({ day, events, myId, onEdit, onDelete }) {
           )}
           {shown.map((event) => {
             const { color, label, title } = appearance(event, myId);
+            const editable = canEdit(event, myId);
             return (
               <Card
                 key={event.id}
@@ -40,9 +40,9 @@ export default function DayList({ day, events, myId, onEdit, onDelete }) {
                 padding="xs"
                 style={{
                   borderColor: theme.colors[color][4],
-                  cursor: canEdit(event) ? "pointer" : "default",
+                  cursor: editable ? "pointer" : "default",
                 }}
-                onClick={() => canEdit(event) && onEdit(event)}
+                onClick={() => editable && onEdit(event)}
               >
                 <Group justify="space-between" align="flex-start" gap={6} wrap="nowrap">
                   <Stack gap={2} style={{ flex: 1, minWidth: 0 }}>
@@ -68,12 +68,25 @@ export default function DayList({ day, events, myId, onEdit, onDelete }) {
                       </Text>
                     )}
                   </Stack>
-                  {canEdit(event) && (
+                  {canHide(event, myId) && (
+                    <Button
+                      size="compact-xs"
+                      variant="subtle"
+                      style={{ flexShrink: 0 }}
+                      aria-label={`Remove ${title}, ${describeTime(event)}, from Blades`}
+                      title="Can be undone under Hidden times"
+                      onClick={() => onHide(event)}
+                    >
+                      Remove from Blades
+                    </Button>
+                  )}
+                  {editable && (
                     <ActionIcon
                       size="sm"
                       color="red"
                       variant="subtle"
                       aria-label={`Delete ${title}`}
+                      title="Delete permanently"
                       onClick={(e) => {
                         e.stopPropagation();
                         onDelete(event);

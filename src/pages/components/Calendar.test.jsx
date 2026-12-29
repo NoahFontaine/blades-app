@@ -66,6 +66,7 @@ beforeEach(() => {
   notifications.clean();
   api.listEvents.mockReset().mockResolvedValue([event()]);
   api.listConnections.mockReset().mockResolvedValue([]);
+  api.listHiddenTimes.mockReset().mockResolvedValue([]);
   api.syncCalendar.mockReset().mockImplementation(async (provider) => google({ provider }));
 });
 
@@ -198,11 +199,11 @@ describe("other calendars", () => {
     );
   });
 
-  it("keeps synced events read-only", async () => {
+  it("can't edit or delete synced events", async () => {
     api.listEvents.mockResolvedValue([event({ title: "Busy", source: "google", editable: false })]);
     await show();
     await userEvent.click(block("Busy"));
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByLabelText("Title")).toBeNull();
     expect(screen.queryByLabelText(/^Delete/)).toBeNull();
   });
 });
@@ -510,5 +511,207 @@ describe("automatic sync", () => {
     expect(api.listEvents).toHaveBeenCalledTimes(3);
     await userEvent.click(screen.getByText("My calendar"));
     expect(api.syncCalendar).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("hidden times", () => {
+  const synced = (over) =>
+    event({ id: "g1", title: "Busy", source: "google", editable: false, ...over });
+  const hiddenTime = (over) => ({
+    id: "h1",
+    provider: "google",
+    start: "2027-01-05T14:00:00Z",
+    end: "2027-01-05T15:30:00Z",
+    all_day: false,
+    ...over,
+  });
+  const removeButton = () => screen.queryByRole("button", { name: /^Remove Busy/ });
+
+  async function confirmRemoval() {
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove from Blades" }));
+  }
+
+  beforeEach(() => {
+    vi.stubEnv("TZ", "America/New_York");
+    api.listConnections.mockResolvedValue([google({ connected: true, configured: false })]);
+    api.listEvents.mockResolvedValue([synced()]);
+    api.hideTime.mockReset().mockResolvedValue(hiddenTime());
+    api.restoreHiddenTime.mockReset().mockResolvedValue(null);
+  });
+
+  it("removes a synced event at once, after explaining what that does", async () => {
+    await show();
+    await userEvent.click(removeButton());
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(
+      /for you and your squad\. It stays in Google Calendar\. You can restore it under Hidden times/
+    );
+    expect(api.hideTime).not.toHaveBeenCalled();
+
+    let finish;
+    api.hideTime.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    await confirmRemoval();
+    expect(api.hideTime).toHaveBeenCalledWith({
+      provider: "google",
+      start: at(9),
+      end: at(10),
+      all_day: false,
+    });
+    expect(block("Busy")).toBeUndefined();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    api.listHiddenTimes.mockResolvedValue([hiddenTime()]);
+    await act(async () => finish(hiddenTime()));
+    expect(block("Busy")).toBeUndefined();
+    expect(screen.getByRole("button", { name: /Hidden times \(1\)/ })).toBeInTheDocument();
+  });
+
+  it("asks when the block in the week is clicked, and does nothing when cancelled", async () => {
+    await show();
+    await userEvent.click(block("Busy"));
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.hideTime).not.toHaveBeenCalled();
+    expect(block("Busy")).toBeDefined();
+  });
+
+  it("sends plain dates for an all-day event of Outlook", async () => {
+    const day = toPlainDate(today);
+    const end = toPlainDate(addDays(today, 1));
+    api.listEvents.mockResolvedValue([synced({ source: "outlook", all_day: true, start: day, end })]);
+    await show();
+    await userEvent.click(removeButton());
+    expect(await screen.findByRole("dialog")).toHaveTextContent(/all day.*stays in Outlook/);
+    await confirmRemoval();
+    expect(api.hideTime).toHaveBeenCalledWith({ provider: "outlook", start: day, end, all_day: true });
+  });
+
+  it("brings the event back, and says why, when removing fails", async () => {
+    await show();
+    await userEvent.click(removeButton());
+    api.hideTime.mockRejectedValueOnce(fail());
+    await confirmRemoval();
+    expect(await screen.findByText("Couldn't remove that time")).toBeInTheDocument();
+    expect(screen.getByText("Server trouble")).toBeInTheDocument();
+    expect(block("Busy")).toBeDefined();
+  });
+
+  it("reloads when the event had already changed", async () => {
+    await show();
+    await userEvent.click(removeButton());
+    api.hideTime.mockRejectedValueOnce(new ApiError("Not found", 404));
+    api.listEvents.mockClear().mockResolvedValue([synced({ start: at(13), end: at(14) })]);
+    await confirmRemoval();
+    expect(await screen.findByText(/already changed in Google Calendar/)).toBeInTheDocument();
+    expect(api.listEvents).toHaveBeenCalledTimes(1);
+    expect(block("Busy")).toHaveTextContent("01:00 PM");
+  });
+
+  it("keeps the rest of a block that takes over the id of the removed part", async () => {
+    await show();
+    await userEvent.click(removeButton());
+    let finish;
+    api.hideTime.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    await confirmRemoval();
+    api.listEvents.mockResolvedValue([synced({ start: at(11), end: at(12) })]);
+    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(block("Busy")).toHaveTextContent("11:00 AM"));
+    await act(async () => finish(hiddenTime()));
+    expect(block("Busy")).toHaveTextContent("11:00 AM");
+  });
+
+  it("is offered in the squad view for one's own synced events only", async () => {
+    await show();
+    const user = { id: "2", name: "Alex Cox" };
+    api.listEvents.mockResolvedValue([
+      synced({ id: "g2", user, start: at(12), end: at(13) }),
+      event({ id: "m1" }),
+      event({ id: "i1", title: "Lecture", source: "import" }),
+    ]);
+    await userEvent.click(screen.getByText("Squad"));
+    await waitFor(() => expect(block("Alex Cox: Busy")).toBeDefined());
+    await userEvent.click(block("Alex Cox: Busy"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("button", { name: /from Blades/ })).toBeNull();
+    expect(screen.getByLabelText("Delete Physio")).toHaveAttribute("title", "Delete permanently");
+    expect(screen.getByLabelText("Delete Lecture")).toBeInTheDocument();
+
+    api.listEvents.mockResolvedValue([synced()]);
+    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(removeButton()).toBeInTheDocument());
+  });
+
+  it("takes no space without hidden times", async () => {
+    await show();
+    expect(screen.getByRole("group", { name: "Google Calendar" })).toBeInTheDocument();
+    expect(screen.queryByText(/Hidden times/)).toBeNull();
+  });
+
+  it("lists them per calendar, and restores one", async () => {
+    api.listConnections.mockResolvedValue([google(), google({ provider: "outlook" })]);
+    api.listHiddenTimes.mockResolvedValue([
+      hiddenTime(),
+      hiddenTime({ id: "h2", all_day: true, start: "2027-01-06", end: "2027-01-08" }),
+      hiddenTime({ id: "h3", provider: "outlook" }),
+    ]);
+    await show();
+    const panel = within(screen.getByRole("group", { name: "Google Calendar" }));
+    await userEvent.click(panel.getByRole("button", { name: /Hidden times \(2\)/ }));
+    const items = panel.getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("Tue, Jan 5, 2027, 09:00 AM – 10:30 AM");
+    expect(items[1]).toHaveTextContent("Wed, Jan 6, 2027 – Thu, Jan 7, 2027, all day");
+
+    api.listHiddenTimes.mockResolvedValue([hiddenTime({ id: "h3", provider: "outlook" })]);
+    api.listEvents.mockClear();
+    await userEvent.click(within(items[0]).getByRole("button", { name: /^Restore/ }));
+    expect(api.restoreHiddenTime).toHaveBeenCalledWith("h1");
+    expect(api.listEvents).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(panel.queryByText(/Hidden times/)).toBeNull());
+  });
+
+  it("keeps a time in the list when restoring fails, but not when it is already gone", async () => {
+    api.listHiddenTimes.mockResolvedValue([hiddenTime()]);
+    await show();
+    await userEvent.click(screen.getByRole("button", { name: /Hidden times/ }));
+    api.restoreHiddenTime.mockRejectedValueOnce(fail());
+    await userEvent.click(screen.getByRole("button", { name: /^Restore/ }));
+    expect(await screen.findByText("Couldn't restore that time")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Restore/ })).toBeEnabled();
+
+    api.restoreHiddenTime.mockRejectedValueOnce(new ApiError("Not found", 404));
+    api.listHiddenTimes.mockResolvedValue([]);
+    await userEvent.click(screen.getByRole("button", { name: /^Restore/ }));
+    await waitFor(() => expect(screen.queryByText(/Hidden times \(/)).toBeNull());
+  });
+
+  it("offers a retry when the list can't be loaded", async () => {
+    api.listHiddenTimes.mockRejectedValueOnce(fail());
+    await show();
+    expect(screen.getByText(/Couldn't load your hidden times/)).toBeInTheDocument();
+    api.listHiddenTimes.mockResolvedValue([hiddenTime()]);
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("button", { name: /Hidden times \(1\)/ })).toBeInTheDocument();
+  });
+
+  it("shows a connected calendar the server can't sync, without offering to", async () => {
+    await show();
+    const panel = within(screen.getByRole("group", { name: "Google Calendar" }));
+    expect(panel.getByText(/can't be synced at the moment/)).toBeInTheDocument();
+    expect(panel.queryByRole("button", { name: /Sync now|onnect$/ })).toHaveTextContent("Disconnect");
+  });
+
+  it("warns that disconnecting forgets them, and then reloads the list", async () => {
+    api.disconnectCalendar.mockResolvedValue(null);
+    api.listHiddenTimes.mockResolvedValue([hiddenTime()]);
+    await show();
+    await userEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(/hidden times are forgotten too/);
+    api.listHiddenTimes.mockResolvedValue([]);
+    api.listConnections.mockResolvedValue([google({ connected: false })]);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Disconnect" }));
+    await waitFor(() => expect(screen.getByText("Not connected")).toBeInTheDocument());
+    expect(screen.queryByText(/Hidden times \(/)).toBeNull();
   });
 });

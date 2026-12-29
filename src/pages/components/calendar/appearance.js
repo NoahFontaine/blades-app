@@ -1,3 +1,5 @@
+import { PROVIDER_NAMES } from "../../../lib/calendarCallback";
+
 const SOURCES = {
   manual: { color: "teal", label: "Manual" },
   import: { color: "grape", label: "Imported" },
@@ -12,3 +14,9 @@ export function appearance(event, myId) {
   }
   return { ...(SOURCES[event.source] ?? SOURCES.manual), title: event.title };
 }
+
+export const canEdit = (event, myId) => event.editable && event.user.id === myId;
+
+/** Synced events can't be edited or deleted, but their owner can remove them from Blades. */
+export const canHide = (event, myId) =>
+  event.user.id === myId && Object.hasOwn(PROVIDER_NAMES, event.source);

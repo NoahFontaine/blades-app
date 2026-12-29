@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Badge, Group, ScrollArea, Text, Tooltip, useMantineTheme } from "@mantine/core";
 import { describeTime, layoutDay, overlapsDay } from "../../../lib/calendarEvents";
 import { toPlainDate } from "../../../lib/dates";
-import { appearance } from "./appearance";
+import { appearance, canEdit, canHide } from "./appearance";
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const HOUR_HEIGHT = 48; // px
@@ -23,9 +23,18 @@ function dragRange({ from, to }) {
 
 /**
  * `onCreate(day, startMinute, endMinute)` is called after dragging over empty time;
- * without it dragging is off.
+ * without it dragging is off. `onHide` is called for the user's own synced events.
  */
-export default function WeekGrid({ days, events, myId, selectedDate, onSelectDay, onEdit, onCreate }) {
+export default function WeekGrid({
+  days,
+  events,
+  myId,
+  selectedDate,
+  onSelectDay,
+  onEdit,
+  onHide,
+  onCreate,
+}) {
   const theme = useMantineTheme();
   const [drag, setDrag] = useState(null); // {dayIdx, from, to} in minutes
   const columns = useRef([]);
@@ -57,10 +66,11 @@ export default function WeekGrid({ days, events, myId, selectedDate, onSelectDay
     };
   }, [drag, days, onCreate]);
 
-  const canEdit = (event) => event.editable && event.user.id === myId;
-  const edit = (event) => (e) => {
+  const cursor = (event) => (canEdit(event, myId) || canHide(event, myId) ? "pointer" : "default");
+  const open = (event) => (e) => {
     e.stopPropagation();
-    if (canEdit(event)) onEdit(event);
+    if (canEdit(event, myId)) onEdit(event);
+    else if (canHide(event, myId)) onHide(event);
   };
 
   return (
@@ -117,8 +127,8 @@ export default function WeekGrid({ days, events, myId, selectedDate, onSelectDay
                         variant="light"
                         color={color}
                         title={title}
-                        style={{ cursor: canEdit(event) ? "pointer" : "default", maxWidth: "100%" }}
-                        onClick={edit(event)}
+                        style={{ cursor: cursor(event), maxWidth: "100%" }}
+                        onClick={open(event)}
                       >
                         {title}
                       </Badge>
@@ -194,7 +204,7 @@ export default function WeekGrid({ days, events, myId, selectedDate, onSelectDay
                     <Tooltip key={event.id} label={`${title}, ${describeTime(event)}`} withArrow>
                       <div
                         className="cal-ev"
-                        onClick={edit(event)}
+                        onClick={open(event)}
                         style={{
                           position: "absolute",
                           top: toPx(top),
@@ -208,7 +218,7 @@ export default function WeekGrid({ days, events, myId, selectedDate, onSelectDay
                           padding: "4px 6px",
                           boxSizing: "border-box",
                           overflow: "hidden",
-                          cursor: canEdit(event) ? "pointer" : "default",
+                          cursor: cursor(event),
                           display: "flex",
                           flexDirection: "column",
                           gap: 2,

@@ -10,6 +10,8 @@ import {
   Text,
 } from "@mantine/core";
 import { IconChevronLeft, IconChevronRight, IconPlus, IconRefresh } from "@tabler/icons-react";
+import { PROVIDER_NAMES } from "../../lib/calendarCallback";
+import { describeWhen } from "../../lib/calendarEvents";
 import { addDays, startOfDay, startOfWeek } from "../../lib/dates";
 import { notifyError } from "../../lib/notify";
 import { SQUADS } from "../../lib/squads";
@@ -20,7 +22,9 @@ import EventDialog from "./calendar/EventDialog";
 import ImportButtons from "./calendar/ImportButtons";
 import { useConnections } from "./calendar/useConnections";
 import { useEvents } from "./calendar/useEvents";
+import { useHiddenTimes } from "./calendar/useHiddenTimes";
 import WeekGrid from "./calendar/WeekGrid";
+import ConfirmDialog from "./ConfirmDialog";
 import LoadError from "./LoadError";
 
 const EVERYONE = "all";
@@ -47,6 +51,7 @@ export default function Calendar() {
   const [view, setView] = useState("me"); // me | squad
   const [coachChoice, setCoachChoice] = useState(null); // a squad or EVERYONE
   const [dialogEvent, setDialogEvent] = useState(null);
+  const [toHide, setToHide] = useState(null); // a synced event
   const mine = view === "me";
 
   // An athlete's squad view is always their own squad; coaches can pick any.
@@ -55,7 +60,7 @@ export default function Calendar() {
   if (!mine) scope = group === EVERYONE ? "all" : group && "squad";
 
   const owner = useMemo(() => ({ id: profile.id, name: profile.name }), [profile.id, profile.name]);
-  const { events, loading, error, refresh, create, update, remove } = useEvents({
+  const { events, loading, error, refresh, create, update, remove, hide } = useEvents({
     weekStart,
     scope,
     // The API ignores an athlete's squad, but sending it reloads the view when they change squad.
@@ -63,7 +68,13 @@ export default function Calendar() {
     owner,
   });
 
-  const connections = useConnections(refresh); // here, so syncing goes on in the squad view
+  const hidden = useHiddenTimes(refresh);
+  const reloadHidden = hidden.reload;
+  const refreshAll = useCallback(() => {
+    refresh();
+    reloadHidden();
+  }, [refresh, reloadHidden]);
+  const connections = useConnections(refreshAll); // here, so syncing goes on in the squad view
 
   const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)), [weekStart]);
 
@@ -83,6 +94,22 @@ export default function Calendar() {
     } catch (err) {
       notifyError("Couldn't delete the event", err);
     }
+  }
+
+  async function handleHide(event) {
+    setToHide(null);
+    try {
+      await hide(event);
+    } catch (err) {
+      const changed = err.status === 404;
+      const name = PROVIDER_NAMES[event.source];
+      notifyError(
+        "Couldn't remove that time",
+        changed ? { message: `It had already changed in ${name}, so your calendar was reloaded.` } : err
+      );
+      if (!changed) return;
+    }
+    reloadHidden();
   }
 
   return (
@@ -137,7 +164,7 @@ export default function Calendar() {
             variant="subtle"
             leftSection={<IconRefresh size={14} />}
             loading={loading}
-            onClick={refresh}
+            onClick={refreshAll}
           >
             Refresh
           </Button>
@@ -156,7 +183,7 @@ export default function Calendar() {
         </Group>
       </Group>
 
-      {mine && <Connections {...connections} />}
+      {mine && <Connections {...connections} hidden={hidden} />}
       {error && (
         <LoadError title="Couldn't load events" message={error.message} onRetry={refresh} />
       )}
@@ -175,6 +202,7 @@ export default function Calendar() {
         selectedDate={selectedDate}
         onSelectDay={setSelectedDate}
         onEdit={setDialogEvent}
+        onHide={setToHide}
         onCreate={mine ? createAt : undefined}
       />
 
@@ -186,8 +214,21 @@ export default function Calendar() {
         myId={profile.id}
         onEdit={setDialogEvent}
         onDelete={handleDelete}
+        onHide={setToHide}
       />
 
+      {toHide && (
+        <ConfirmDialog
+          title="Remove from Blades?"
+          confirmLabel="Remove from Blades"
+          color="blue"
+          onConfirm={() => handleHide(toHide)}
+          onClose={() => setToHide(null)}
+        >
+          {describeWhen(toHide)}: this time disappears for you and your squad. It stays in{" "}
+          {PROVIDER_NAMES[toHide.source]}. You can restore it under Hidden times in My calendar.
+        </ConfirmDialog>
+      )}
       {dialogEvent && (
         <EventDialog
           event={dialogEvent}

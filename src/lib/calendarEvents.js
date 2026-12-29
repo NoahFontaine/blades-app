@@ -1,11 +1,17 @@
 // The calendar works with events whose `start` and `end` are Dates, `end` exclusive. For all-day
 // events they are local midnights, so the event covers the same days in every time zone.
-import { addDays, parsePlainDate, startOfDay, toPlainDate } from "./dates";
+import { addDays, formatPlainDate, parsePlainDate, startOfDay, toPlainDate } from "./dates";
 
 export function fromApi(event) {
   const { all_day: allDay, ...rest } = event;
   const parse = allDay ? parsePlainDate : (value) => new Date(value);
   return { ...rest, allDay, start: parse(event.start), end: parse(event.end) };
+}
+
+/** The opposite of fromApi, for the times only. */
+export function timesForApi({ allDay, start, end }) {
+  const format = allDay ? toPlainDate : (date) => date.toISOString();
+  return { start: format(start), end: format(end), all_day: allDay };
 }
 
 export function formatTime(date) {
@@ -122,4 +128,17 @@ export function describeTime({ allDay, start, end }) {
   }
   if (toPlainDate(start) === toPlainDate(end)) return `${formatTime(start)} – ${formatTime(end)}`;
   return `${day(start)} ${formatTime(start)} – ${day(end)} ${formatTime(end)}`;
+}
+
+/** The same with the weekday and date, for places that don't show the day. */
+export function describeWhen({ allDay, start, end }) {
+  const day = (date) => formatPlainDate(toPlainDate(date));
+  if (allDay) {
+    const last = addDays(end, -1);
+    return `${day(start)}${last > start ? ` – ${day(last)}` : ""}, all day`;
+  }
+  if (toPlainDate(start) === toPlainDate(end)) {
+    return `${day(start)}, ${formatTime(start)} – ${formatTime(end)}`;
+  }
+  return `${day(start)}, ${formatTime(start)} – ${day(end)}, ${formatTime(end)}`;
 }

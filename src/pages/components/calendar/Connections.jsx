@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Badge, Button, Group, Modal, Paper, Stack, Text } from "@mantine/core";
 import { PROVIDER_NAMES } from "../../../lib/calendarCallback";
+import HiddenTimes from "./HiddenTimes";
 
 function status({ connected, needs_reconnect }) {
   if (needs_reconnect) return { color: "orange", label: "Reconnect needed" };
@@ -9,7 +10,8 @@ function status({ connected, needs_reconnect }) {
     : { color: "gray", label: "Not connected" };
 }
 
-function syncedText({ connected, needs_reconnect, last_synced_at }) {
+function syncedText({ configured, connected, needs_reconnect, last_synced_at }) {
+  if (!configured) return "New times can't be synced at the moment";
   if (!connected && !needs_reconnect) {
     return "Shows your busy times here. Nothing is written to your calendar.";
   }
@@ -21,7 +23,7 @@ function syncedText({ connected, needs_reconnect, last_synced_at }) {
   return `Last synced ${when}`;
 }
 
-/** The connections panel. Takes the result of useConnections. */
+/** The connections panel. Takes the result of useConnections, and that of useHiddenTimes as `hidden`. */
 export default function Connections({
   connections,
   error,
@@ -31,6 +33,7 @@ export default function Connections({
   connect,
   sync,
   disconnect,
+  hidden,
 }) {
   const [toDisconnect, setToDisconnect] = useState(null);
 
@@ -46,9 +49,10 @@ export default function Connections({
   return (
     <>
       {connections
-        .filter((c) => c.configured && PROVIDER_NAMES[c.provider])
+        // A connected calendar's times stay, also when the server can't sync it any more.
+        .filter((c) => (c.configured || c.connected) && PROVIDER_NAMES[c.provider])
         .map((connection) => {
-          const { provider, connected, needs_reconnect, last_error } = connection;
+          const { provider, configured, connected, needs_reconnect, last_error } = connection;
           const name = PROVIDER_NAMES[provider];
           const { color, label } = status(connection);
           const button = (action) => ({
@@ -67,7 +71,7 @@ export default function Connections({
                   </Text>
                 </Group>
                 <Group gap={6}>
-                  {connected && !needs_reconnect ? (
+                  {configured && connected && !needs_reconnect && (
                     <Button
                       {...button("sync")}
                       disabled={busy !== null || syncing.length > 0}
@@ -76,7 +80,8 @@ export default function Connections({
                     >
                       Sync now
                     </Button>
-                  ) : (
+                  )}
+                  {configured && (!connected || needs_reconnect) && (
                     <Button {...button("connect")} variant="light" onClick={() => connect(provider)}>
                       {needs_reconnect ? "Reconnect" : "Connect"}
                     </Button>
@@ -96,6 +101,18 @@ export default function Connections({
               {last_error && (
                 <Text size="xs" c="red" mt={4}>{last_error}</Text>
               )}
+              {hidden.error && connected ? (
+                <Group gap="xs" mt={4}>
+                  <Text size="xs" c="red">Couldn't load your hidden times. {hidden.error.message}</Text>
+                  <Button size="compact-xs" variant="subtle" onClick={hidden.reload}>Try again</Button>
+                </Group>
+              ) : (
+                <HiddenTimes
+                  times={hidden.times.filter((time) => time.provider === provider)}
+                  restoring={hidden.restoring}
+                  onRestore={hidden.restore}
+                />
+              )}
             </Paper>
           );
         })}
@@ -110,6 +127,7 @@ export default function Connections({
         <Stack>
           <Text size="sm">
             Its busy times will be removed from Blades. Your own calendar isn't changed.
+            Its hidden times are forgotten too, so they would show again after reconnecting.
           </Text>
           <Group justify="flex-end" gap="sm">
             <Button variant="subtle" disabled={busy !== null} onClick={() => setToDisconnect(null)}>
