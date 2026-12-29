@@ -597,6 +597,34 @@ describe("hidden times", () => {
     expect(block("Busy")).toBeDefined();
   });
 
+  it("doesn't flash back, or hide another event, when a sync gives new ids midway", async () => {
+    await show();
+    await userEvent.click(removeButton());
+    let finish;
+    api.hideTime.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    await confirmRemoval();
+    api.listEvents.mockResolvedValue([
+      synced({ id: "g2" }),
+      synced({ id: "g1", start: at(15), end: at(16) }),
+      synced({ id: "o1", source: "outlook", start: at(9), end: at(10) }),
+    ]);
+    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    const shown = () => [...document.querySelectorAll(".cal-ev")].map((el) => el.textContent);
+    const others = [expect.stringContaining("09:00 AM"), expect.stringContaining("03:00 PM")];
+    await waitFor(() => expect(shown()).toEqual(others));
+    await act(async () => finish(hiddenTime()));
+    expect(shown()).toEqual(others);
+  });
+
+  it("shows the API's reason for a 409", async () => {
+    await show();
+    await userEvent.click(removeButton());
+    api.hideTime.mockRejectedValueOnce(new ApiError("You can hide at most 1000 times", 409));
+    await confirmRemoval();
+    expect(await screen.findByText("You can hide at most 1000 times")).toBeInTheDocument();
+    expect(block("Busy")).toBeDefined();
+  });
+
   it("reloads when the event had already changed", async () => {
     await show();
     await userEvent.click(removeButton());

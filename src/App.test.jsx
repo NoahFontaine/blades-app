@@ -4,7 +4,7 @@ import { Notifications, notifications } from "@mantine/notifications";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as firebaseAuth from "firebase/auth";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { ApiError } from "./api/client";
 import * as api from "./api";
@@ -93,6 +93,17 @@ function open(path) {
     </StrictMode>
   );
 }
+
+// Loading these for the first time can take longer than a test waits, on a busy computer.
+beforeAll(
+  () =>
+    Promise.all([
+      import("./pages/Workouts.jsx"),
+      import("./pages/Crew.jsx"),
+      import("./pages/components/TeamWorkouts"),
+    ]),
+  60_000
+);
 
 beforeEach(() => {
   notifications.cleanQueue(); // they are shared by the whole page, so also by all tests
