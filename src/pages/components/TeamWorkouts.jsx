@@ -28,12 +28,12 @@ export default function TeamWorkouts() {
       {workouts.length === LIMIT && (
         <Text c="dimmed" size="sm">Showing the latest {LIMIT} workouts only.</Text>
       )}
+      {!loading && <TeamStats workouts={workouts} />}
       <TeamPastWorkouts
         label={isCoach ? "All squads" : `Squad: ${profile.squad}`}
         workouts={workouts}
         loading={loading}
       />
-      {!loading && <TeamStats workouts={workouts} />}
     </div>
   );
 }

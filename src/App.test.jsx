@@ -482,6 +482,15 @@ describe("workouts", () => {
     await waitFor(() => expect(api.listWorkouts).toHaveBeenCalledWith({ scope, limit: 1000 }));
   });
 
+  it("shows the team's stats above the workout list", async () => {
+    api.listWorkouts.mockResolvedValue([workout()]);
+    await openWorkouts(profile());
+    await userEvent.click(screen.getByRole("tab", { name: "Team Workouts" }));
+    const stats = await screen.findByRole("heading", { name: "Team Stats" });
+    const list = screen.getByRole("heading", { name: "Team Workouts" });
+    expect(stats.compareDocumentPosition(list)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
   it("asks an athlete without a squad to pick one", async () => {
     await openWorkouts(profile({ squad: null }));
     await userEvent.click(screen.getByRole("tab", { name: "Team Workouts" }));
