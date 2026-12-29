@@ -1,11 +1,8 @@
 import { Stack, Title, Box } from "@mantine/core";
 import TopBar from "./components/layout/TopBar";
-import { useAuth } from "../authContext";
 import Calendar from "./components/Calendar";
 
 export default function Crew() {
-  const { user } = useAuth();
-
   return (
     <Box style={{ minHeight: "100vh", background: "white", position: "relative" }}>
       <TopBar />
@@ -14,7 +11,7 @@ export default function Crew() {
         <div>
           <Title order={2}>Crew</Title>
         </div>
-        <Calendar userEmail={user?.email} />
+        <Calendar />
       </Stack>
     </Box>
   );

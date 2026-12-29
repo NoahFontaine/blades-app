@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { ApiError } from "./api/client";
 import * as api from "./api";
+import { captureCalendarCallback } from "./lib/calendarCallback";
 
 const fake = vi.hoisted(() => ({ auth: { currentUser: null }, listeners: new Set() }));
 
@@ -90,6 +91,7 @@ function emit(user) {
 
 function open(path) {
   window.history.pushState({}, "", path);
+  captureCalendarCallback(); // main.jsx does this
   render(
     <StrictMode>
       <MantineProvider env="test">
@@ -111,6 +113,8 @@ beforeEach(() => {
   firebaseAuth.sendEmailVerification.mockResolvedValue();
   api.putMe.mockResolvedValue(profile());
   api.listWorkouts.mockResolvedValue([]);
+  api.listEvents.mockResolvedValue([]);
+  api.listConnections.mockResolvedValue([]);
 });
 
 describe("login gating", () => {
@@ -523,4 +527,60 @@ describe("squad and role", () => {
     expect(await screen.findByRole("button", { name: "Remove coach" })).toBeInTheDocument();
     expect(screen.getByText("You")).toBeInTheDocument();
   });
+});
+
+describe("calendar callback", () => {
+  const CALLBACK = "/calendar/callback/google?code=the-code&state=the-state";
+  const connected = { provider: "google", configured: true, connected: true };
+
+  it("completes exactly once and leaves nothing in the address bar", async () => {
+    api.completeCalendar.mockResolvedValue(connected);
+    open(CALLBACK);
+    expect(window.location.search).toBe("");
+    emit(fbUser());
+    expect(await screen.findByText("Google Calendar is connected.")).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/crew");
+    expect(api.completeCalendar.mock.calls).toEqual([
+      ["google", { code: "the-code", state: "the-state" }],
+    ]);
+    expect(JSON.stringify({ ...sessionStorage })).not.toContain("the-code");
+  });
+
+  it("continues after the user has signed in", async () => {
+    api.completeCalendar.mockResolvedValue(connected);
+    open(CALLBACK);
+    emit(null);
+    await screen.findByRole("heading", { name: "Sign in" });
+    expect(api.completeCalendar).not.toHaveBeenCalled();
+    expect(window.location.href).not.toContain("the-code");
+    emit(fbUser());
+    await waitFor(() => expect(api.completeCalendar).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(window.location.pathname).toBe("/crew"));
+  });
+
+  it("explains a cancelled connection", async () => {
+    open("/calendar/callback/google?error=access_denied&state=the-state");
+    emit(fbUser());
+    expect(await screen.findByText(/You cancelled/)).toBeInTheDocument();
+    expect(api.completeCalendar).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Back to the calendar" }));
+    expect(window.location.pathname).toBe("/crew");
+  });
+
+  it("shows why connecting failed", async () => {
+    api.completeCalendar.mockRejectedValue(new ApiError("This link has expired", 400));
+    open(CALLBACK);
+    emit(fbUser());
+    expect(await screen.findByText("This link has expired")).toBeInTheDocument();
+  });
+
+  it.each(["/calendar/callback/google", "/calendar/callback/other?code=a&state=b"])(
+    "goes to the calendar when there is nothing to finish: %s",
+    async (path) => {
+      open(path);
+      emit(fbUser());
+      await waitFor(() => expect(window.location.pathname).toBe("/crew"));
+      expect(api.completeCalendar).not.toHaveBeenCalled();
+    }
+  );
 });

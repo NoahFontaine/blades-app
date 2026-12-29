@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Button, Center, Group, Loader, Stack, Text, Title } from "@mantine/core";
 import { Navigate } from "react-router-dom";
 import { useAuth } from "./authContext";
+import { pendingCallbackPath } from "./lib/calendarCallback";
 import { useProfile } from "./profileContext";
 
 function LoadingScreen() {
@@ -52,10 +53,10 @@ export function RequireAuth({ children }) {
   return children;
 }
 
-/** For the sign-in page: signed-in users go to /home. */
+/** For the sign-in page: signed-in users go to /home, or finish connecting a calendar. */
 export function SignedOutOnly({ children }) {
   const { user, initializing } = useAuth();
   if (initializing) return <LoadingScreen />;
-  if (user) return <Navigate to="/home" replace />;
+  if (user) return <Navigate to={pendingCallbackPath() ?? "/home"} replace />;
   return children;
 }

@@ -6,6 +6,7 @@ import SignOn from "./pages/SignOn";
 import Home from "./pages/Home.jsx";
 import Workouts from "./pages/Workouts.jsx";
 import Crew from "./pages/Crew.jsx";
+import CalendarCallback from "./pages/CalendarCallback.jsx";
 
 export default function App() {
   return (
@@ -43,6 +44,14 @@ export default function App() {
               element={
                 <RequireAuth>
                   <Crew />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/calendar/callback/:provider"
+              element={
+                <RequireAuth>
+                  <CalendarCallback />
                 </RequireAuth>
               }
             />
