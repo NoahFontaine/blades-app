@@ -37,3 +37,32 @@ export function isoWeekInfo(value) {
   const week = Math.floor((thursday - Date.UTC(year, 0, 1)) / (7 * 86400000)) + 1;
   return { week, year, weekStart, weekEnd };
 }
+
+/** Date -> "YYYY-MM-DD" of its local day (`toISOString` would give the UTC day). */
+export function toPlainDate(date) {
+  const pad = (n, size = 2) => String(n).padStart(size, "0");
+  return `${pad(date.getFullYear(), 4)}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/** Local midnight `days` calendar days after `date`, also across clock changes. */
+export function addDays(date, days) {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
+}
+
+export function startOfDay(date) {
+  return addDays(date, 0);
+}
+
+/** Local midnight of that week's Monday. */
+export function startOfWeek(date) {
+  return addDays(date, -((date.getDay() + 6) % 7));
+}
+
+/** ISO time with this device's offset. The API compares all-day events with that wall clock. */
+export function toOffsetIso(date) {
+  const offset = -date.getTimezoneOffset();
+  const pad = (n) => String(n).padStart(2, "0");
+  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+  const zone = `${offset < 0 ? "-" : "+"}${pad(Math.floor(Math.abs(offset) / 60))}:${pad(Math.abs(offset) % 60)}`;
+  return `${toPlainDate(date)}T${time}${zone}`;
+}

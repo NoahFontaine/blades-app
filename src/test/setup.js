@@ -15,6 +15,8 @@ window.ResizeObserver = class {
   disconnect() {}
 };
 
+window.HTMLElement.prototype.scrollIntoView = () => {};
+
 // Tests must never reach a real server; each test installs its own fake.
 globalThis.fetch = () => {
   throw new Error("Unexpected network call in a test");

@@ -62,6 +62,19 @@ it.each([
   ["GET /workouts?scope=me&limit=1000", () => api.listWorkouts({ scope: "me", limit: 1000 })],
   ["POST /workouts", () => api.createWorkout({ sport: "Rowing" }), { sport: "Rowing" }],
   ["DELETE /workouts/7", () => api.deleteWorkout("7")],
+  [
+    "GET /events?from=2025-03-03T00%3A00%3A00%2B01%3A00&to=2025-03-10T00%3A00%3A00%2B01%3A00&scope=me",
+    () => api.listEvents({ from: "2025-03-03T00:00:00+01:00", to: "2025-03-10T00:00:00+01:00", scope: "me" }),
+  ],
+  ["POST /events", () => api.createEvent({ title: "x" }), { title: "x" }],
+  ["PATCH /events/7", () => api.updateEvent("7", { title: "x" }), { title: "x" }],
+  ["DELETE /events/7", () => api.deleteEvent("7")],
+  ["POST /events/import", () => api.importEvents([{ uid: "a" }]), { events: [{ uid: "a" }] }],
+  ["GET /calendar/connections", () => api.listConnections()],
+  ["POST /calendar/google/connect", () => api.connectCalendar("google")],
+  ["POST /calendar/google/complete", () => api.completeCalendar("google", { code: "c", state: "s" }), { code: "c", state: "s" }],
+  ["POST /calendar/outlook/sync", () => api.syncCalendar("outlook")],
+  ["DELETE /calendar/google", () => api.disconnectCalendar("google")],
 ])("%s carries the Firebase token", async (call, run, body) => {
   await run();
   expect(calls).toEqual([{ call, token: `Bearer ${OLD}`, body }]);
