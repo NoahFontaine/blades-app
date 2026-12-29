@@ -118,6 +118,8 @@ beforeEach(() => {
   api.listWorkouts.mockResolvedValue([]);
   api.listEvents.mockResolvedValue([]);
   api.listConnections.mockResolvedValue([]);
+  api.listFitnessConnections.mockResolvedValue([]);
+  api.listHiddenWorkouts.mockResolvedValue([]);
   api.getInvite.mockResolvedValue({ code: "ABCDE-FGHJK" });
 });
 
@@ -685,6 +687,74 @@ describe("calendar callback", () => {
       expect(api.completeCalendar).not.toHaveBeenCalled();
     }
   );
+});
+
+describe("fitness callback", () => {
+  const CALLBACK = "/fitness/callback/whoop?code=the-code&state=abcd1234";
+  const whoop = { provider: "whoop", configured: true, connected: true, shared: false };
+
+  it("completes exactly once, then offers to share", async () => {
+    api.completeFitness.mockResolvedValue(whoop);
+    api.listFitnessConnections.mockResolvedValue([whoop]);
+    api.syncFitness.mockResolvedValue(whoop);
+    open(CALLBACK);
+    expect(window.location.search).toBe("");
+    emit(fbUser());
+    expect(await screen.findByText("Share your WHOOP workouts?")).toBeInTheDocument();
+    expect(screen.getByText("WHOOP is connected.")).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/workouts");
+    expect(api.completeFitness.mock.calls).toEqual([["whoop", { code: "the-code", state: "abcd1234" }]]);
+    expect(api.completeCalendar).not.toHaveBeenCalled();
+    expect(api.shareFitness).not.toHaveBeenCalled();
+    expect(JSON.stringify({ ...sessionStorage })).not.toContain("the-code");
+  });
+
+  it("continues after the user has signed in and joined", async () => {
+    api.completeFitness.mockResolvedValue(whoop);
+    open(CALLBACK);
+    emit(null);
+    await screen.findByRole("heading", { name: "Sign in" });
+    expect(window.location.href).not.toContain("the-code");
+    api.putMe.mockResolvedValue(profile({ member: false }));
+    emit(fbUser());
+    await userEvent.type(await screen.findByLabelText("Invite code"), "abcde fghjk");
+    expect(api.completeFitness).not.toHaveBeenCalled();
+    api.joinClub.mockResolvedValue(profile());
+    await userEvent.click(screen.getByRole("button", { name: "Join" }));
+    await waitFor(() => expect(api.completeFitness).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(window.location.pathname).toBe("/workouts"));
+  });
+
+  it.each([
+    ["access_denied", /You cancelled/],
+    ["server_error", /WHOOP reported a problem/],
+  ])("explains %s in our own words", async (error, message) => {
+    open(`/fitness/callback/whoop?error=${error}&error_description=Call+555&state=abcd1234`);
+    emit(fbUser());
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent("555");
+    expect(api.completeFitness).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Back to your workouts" }));
+    expect(window.location.pathname).toBe("/workouts");
+  });
+
+  it.each(["/fitness/callback/google?code=a&state=b", "/fitness/callback/whoop"])(
+    "goes to the workouts when there is nothing to finish: %s",
+    async (path) => {
+      open(path);
+      expect(window.location.search).toBe("");
+      emit(fbUser());
+      await waitFor(() => expect(window.location.pathname).toBe("/workouts"));
+      expect(api.completeFitness).not.toHaveBeenCalled();
+    }
+  );
+
+  it("doesn't accept WHOOP as a calendar", async () => {
+    open("/calendar/callback/whoop?code=a&state=b");
+    emit(fbUser());
+    await waitFor(() => expect(window.location.pathname).toBe("/crew"));
+    expect(api.completeCalendar).not.toHaveBeenCalled();
+  });
 });
 
 describe("club membership", () => {

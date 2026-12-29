@@ -20,16 +20,18 @@ export function useConnections(kind, onChanged) {
   const acting = useRef(false); // the same as `busy`, but up to date in running work
   const opening = useRef(false);
   const lastAutoSync = useRef(-Infinity);
-  const removals = useRef(0);
+  const latestLoad = useRef(0);
+  const edits = useRef(0); // disconnections and changed settings
 
   const load = useCallback(async () => {
+    const thisLoad = ++latestLoad.current;
     setError(null);
     try {
       const list = await kind.list();
-      setConnections(list);
+      if (latestLoad.current === thisLoad) setConnections(list);
       return list;
     } catch (err) {
-      setError(err);
+      if (latestLoad.current === thisLoad) setError(err);
       return null;
     }
   }, [kind]);
@@ -50,14 +52,16 @@ export function useConnections(kind, onChanged) {
         .filter((c) => c.configured && c.connected && !c.needs_reconnect && names[c.provider])
         .map((c) => c.provider);
       setSyncing(providers);
-      const removalsBefore = removals.current;
+      const editsBefore = edits.current;
       const results = await Promise.allSettled(providers.map((provider) => kind.sync(provider)));
       if (!mounted.current) return;
       setSyncing([]);
 
       const gone = results.some((r) => r.reason?.status === 404); // disconnected on another device
-      if (gone || removals.current !== removalsBefore) {
-        load(); // these results may bring back a connection that no longer exists
+      if (gone || edits.current !== editsBefore) {
+        // These results may bring back a removed connection or an old setting. Whatever the user is
+        // doing now ends with loading the list too.
+        if (!acting.current) load();
       } else {
         results.forEach(({ value, reason }, i) =>
           replace(providers[i], value ?? { last_error: reason.message })
@@ -113,15 +117,31 @@ export function useConnections(kind, onChanged) {
       onChanged();
     });
 
+  /** Shows `change` at once and undoes it when `send`, which resolves to the connection, fails. */
+  const update = (provider, action, change, send) =>
+    run(provider, action, async () => {
+      edits.current++;
+      const before = connections.find((c) => c.provider === provider);
+      replace(provider, change);
+      try {
+        replace(provider, await send());
+      } catch (err) {
+        const undo = Object.fromEntries(Object.keys(change).map((key) => [key, before[key]]));
+        replace(provider, undo);
+        throw err;
+      }
+      await load(); // makes an older answer that is still on its way obsolete
+    });
+
   /** `onDone` is called once it is disconnected, not when that fails. */
   const disconnect = (provider, onDone) =>
     run(provider, "disconnect", async () => {
       await kind.disconnect(provider);
-      removals.current++;
+      edits.current++;
       onDone();
       onChanged();
       await load();
     });
 
-  return { names, connections, error, busy, syncing, retry: open, connect, sync, disconnect };
+  return { names, connections, error, busy, syncing, retry: open, connect, sync, update, disconnect };
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { listWorkouts } from "../../api";
 
 /**
@@ -7,28 +7,42 @@ import { listWorkouts } from "../../api";
  */
 export function useWorkouts(scope, key, limit) {
   const [state, setState] = useState({ key: null, workouts: [], error: null });
-  const [attempt, setAttempt] = useState(0);
+  const latestLoad = useRef(0);
+  const changes = useRef(0);
+
+  /** Loads without hiding what is shown. When that fails, the workouts already shown stay. */
+  const refresh = useCallback(async () => {
+    const thisLoad = ++latestLoad.current;
+    const isCurrent = () => latestLoad.current === thisLoad;
+    if (key == null) return;
+    try {
+      let workouts, before;
+      do {
+        before = changes.current;
+        workouts = await listWorkouts({ scope, limit });
+        // An answer that raced with a finished change may be missing it.
+      } while (isCurrent() && before !== changes.current);
+      if (isCurrent()) setState({ key, workouts, error: null });
+    } catch (error) {
+      if (isCurrent()) {
+        setState((prev) => (prev.key === key && !prev.error ? prev : { key, workouts: [], error }));
+      }
+    }
+  }, [scope, key, limit]);
 
   useEffect(() => {
-    if (key == null) return;
-    let cancelled = false;
-    listWorkouts({ scope, limit }).then(
-      (workouts) => !cancelled && setState({ key, workouts, error: null }),
-      (error) => !cancelled && setState({ key, workouts: [], error })
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [scope, key, limit, attempt]);
+    refresh();
+  }, [refresh]);
 
-  const setWorkouts = useCallback(
-    (change) => setState((prev) => ({ ...prev, workouts: change(prev.workouts) })),
-    []
-  );
+  /** For a change that the server has made. */
+  const setWorkouts = useCallback((change) => {
+    changes.current++;
+    setState((prev) => ({ ...prev, workouts: change(prev.workouts) }));
+  }, []);
   const retry = useCallback(() => {
     setState({ key: null, workouts: [], error: null });
-    setAttempt((n) => n + 1);
-  }, []);
+    refresh();
+  }, [refresh]);
 
   const current = state.key === key;
   return {
@@ -36,6 +50,7 @@ export function useWorkouts(scope, key, limit) {
     error: current ? state.error : null,
     loading: key != null && !current,
     setWorkouts,
+    refresh,
     retry,
   };
 }

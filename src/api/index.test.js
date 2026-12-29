@@ -82,6 +82,15 @@ it.each([
   ["POST /calendar/google/connect", () => api.connectCalendar("google")],
   ["POST /calendar/google/complete", () => api.completeCalendar("google", { code: "c", state: "s" }), { code: "c", state: "s" }],
   ["POST /calendar/outlook/sync", () => api.syncCalendar("outlook")],
+  ["GET /fitness/connections", () => api.listFitnessConnections()],
+  ["POST /fitness/whoop/connect", () => api.connectFitness("whoop")],
+  ["POST /fitness/whoop/complete", () => api.completeFitness("whoop", { code: "c", state: "s" }), { code: "c", state: "s" }],
+  ["POST /fitness/whoop/sync", () => api.syncFitness("whoop")],
+  ["PATCH /fitness/whoop", () => api.shareFitness("whoop", true), { shared: true }],
+  ["DELETE /fitness/whoop", () => api.disconnectFitness("whoop")],
+  ["GET /fitness/hidden-workouts", () => api.listHiddenWorkouts()],
+  ["PUT /fitness/hidden-workouts/7", () => api.hideWorkout("7")],
+  ["DELETE /fitness/hidden-workouts/7", () => api.restoreWorkout("7")],
   ["DELETE /calendar/google", () => api.disconnectCalendar("google")],
 ])("%s carries the Firebase token", async (call, run, body) => {
   await run();

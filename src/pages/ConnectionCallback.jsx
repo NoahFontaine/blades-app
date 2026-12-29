@@ -67,7 +67,7 @@ export default function ConnectionCallback({ kind }) {
       } else {
         notifySuccess(`${name} is connected.`);
       }
-      navigate(home, { replace: true });
+      navigate(home, { replace: true, state: { connected: provider } }); // see SharingOffer
     }
     finish();
   }, [kind, provider, name, complete, home, navigate]);

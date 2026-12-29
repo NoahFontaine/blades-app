@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ActionIcon, Button, Card, Title, Group, Modal, Text, Badge, Stack, Divider, Box, Tooltip } from "@mantine/core";
 import { IconTrash } from "@tabler/icons-react";
 import { formatPlainDate, isoWeekInfo, sortByDateDesc } from "../../../lib/dates";
+import { possibleDuplicates, sourceName, sportLabel } from "../../../lib/workouts";
 
 // Sport color + icon (emoji to avoid extra deps)
 const SPORT_META = {
@@ -48,11 +49,13 @@ const WEEK_COLORS = [
   '#868e96',
 ];
 
-export default function MyPastWorkouts({ workouts = [], onDelete }) {
+export default function MyPastWorkouts({ workouts = [], onDelete, onHide }) {
   const [toDelete, setToDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
   const sorted = sortByDateDesc(workouts.filter(w => w?.date));
+
+  const duplicates = possibleDuplicates(sorted);
 
   // Group by date (YYYY-MM-DD)
   const groups = sorted.reduce((acc, w) => {
@@ -117,6 +120,7 @@ export default function MyPastWorkouts({ workouts = [], onDelete }) {
                     const distance = formatDistance(w.distance);
                     const duration = formatDuration(w.duration);
                     const intensity = w.intensity && INTENSITY_COLORS[w.intensity] ? w.intensity : null;
+                    const source = sourceName(w);
                     return (
                       <Group
                         key={w.id}
@@ -152,7 +156,10 @@ export default function MyPastWorkouts({ workouts = [], onDelete }) {
                         </div>
                         <Stack gap={2} style={{ flex: 1 }}>
                           <Group gap={6} wrap="wrap" align="center">
-                            <Text component="span" fw={600} size="sm">{w.sport || 'Other'}</Text>
+                            <Text component="span" fw={600} size="sm">{sportLabel(w)}</Text>
+                            {source && (
+                              <Badge variant="outline" size="xs" radius="sm" color="gray">{source}</Badge>
+                            )}
                             {w.type && (
                               <Badge variant="light" size="xs" radius="sm" color="indigo">{w.type}</Badge>
                             )}
@@ -167,16 +174,34 @@ export default function MyPastWorkouts({ workouts = [], onDelete }) {
                             {duration && <Text component="span" size="xs">{duration}</Text>}
                             {w.notes && <Text component="span" size="xs" lineClamp={1} style={{ maxWidth: 280 }}>{`Notes: ${w.notes}`}</Text>}
                           </Group>
+                          {duplicates.has(w.id) && (
+                            <Text size="xs" c="dimmed" fs="italic">
+                              Possible duplicate: you have an entered and a synced workout for this sport and day, and both count in your totals.
+                            </Text>
+                          )}
                         </Stack>
-                        <ActionIcon
-                          size="sm"
-                          color="red"
-                          variant="subtle"
-                          aria-label={`Delete ${w.sport} workout on ${dateLabel}`}
-                          onClick={() => setToDelete(w)}
-                        >
-                          <IconTrash size={14} />
-                        </ActionIcon>
+                        {source ? (
+                          <Button
+                            size="compact-xs"
+                            variant="subtle"
+                            style={{ flexShrink: 0 }}
+                            aria-label={`Remove ${sportLabel(w)} workout on ${dateLabel} from Blades`}
+                            title="Can be undone under Hidden workouts"
+                            onClick={() => onHide(w)}
+                          >
+                            Remove from Blades
+                          </Button>
+                        ) : (
+                          <ActionIcon
+                            size="sm"
+                            color="red"
+                            variant="subtle"
+                            aria-label={`Delete ${w.sport} workout on ${dateLabel}`}
+                            onClick={() => setToDelete(w)}
+                          >
+                            <IconTrash size={14} />
+                          </ActionIcon>
+                        )}
                       </Group>
                     );
                   })}

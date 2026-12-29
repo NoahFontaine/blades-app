@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import {
   Button,
   Stack,
@@ -13,12 +13,25 @@ import {
   Loader,
 } from "@mantine/core";
 import { DateInput, TimePicker } from "@mantine/dates";
-import { createWorkout, deleteWorkout } from "../../api";
-import { sortByDateDesc, toPlainDate } from "../../lib/dates";
+import {
+  createWorkout,
+  deleteWorkout,
+  hideWorkout,
+  listHiddenWorkouts,
+  restoreWorkout,
+  shareFitness,
+} from "../../api";
+import { FITNESS } from "../../connectionKinds";
+import { formatPlainDate, sortByDateDesc, toPlainDate } from "../../lib/dates";
 import { notifyError } from "../../lib/notify";
 import { useClientId } from "../../lib/useClientId";
 import { squadColor } from "../../lib/squads";
+import { sourceName, sportLabel } from "../../lib/workouts";
 import { useProfile } from "../../profileContext";
+import ConfirmDialog from "./ConfirmDialog";
+import { useConnections } from "./connections/useConnections";
+import { useHidden } from "./connections/useHidden";
+import FitnessConnections from "./fitness/FitnessConnections";
 import LoadError from "./LoadError";
 import MyPastWorkouts from "./myWorkoutComponents/MyPastWorkouts";
 import MyStats from "./myWorkoutComponents/MyStats";
@@ -28,7 +41,29 @@ const LIMIT = 1000; // the API's maximum
 
 export default function MyWorkouts() {
   const { profile } = useProfile();
-  const { workouts, loading, error, setWorkouts, retry } = useWorkouts("me", profile.id, LIMIT);
+  const {
+    workouts: loaded,
+    loading,
+    error,
+    setWorkouts,
+    refresh,
+    retry,
+  } = useWorkouts("me", profile.id, LIMIT);
+  const hidden = useHidden({
+    list: listHiddenWorkouts,
+    restore: restoreWorkout,
+    onRestored: refresh,
+    errorTitle: "Couldn't restore that workout",
+  });
+  const reloadHidden = hidden.reload;
+  const refreshAll = useCallback(() => {
+    refresh();
+    reloadHidden();
+  }, [refresh, reloadHidden]);
+  const connections = useConnections(FITNESS, refreshAll);
+  const [toHide, setToHide] = useState(null); // a synced workout
+  const [hiding, setHiding] = useState([]); // ids being hidden, which don't show any more
+  const workouts = hiding.length > 0 ? loaded.filter((w) => !hiding.includes(w.id)) : loaded;
   const [distance, setDistance] = useState("");
   const [type, setType] = useState("");
   const [sport, setSport] = useState("");
@@ -110,8 +145,31 @@ export default function MyWorkouts() {
     return true;
   }
 
+  async function handleHide(workout) {
+    const { id } = workout;
+    setToHide(null);
+    setHiding((ids) => [...ids, id]);
+    try {
+      await hideWorkout(id);
+      setWorkouts((prev) => prev.filter((w) => w.id !== id));
+    } catch (err) {
+      const gone = err.status === 404;
+      if (gone) await refresh();
+      const message = `It is no longer in ${sourceName(workout)}, so your workouts were reloaded.`;
+      notifyError("Couldn't remove that workout", gone ? { message } : err);
+    }
+    setHiding((ids) => ids.filter((other) => other !== id));
+    reloadHidden();
+  }
+
+  const share = (provider, shared) =>
+    connections.update(provider, "change sharing for", { shared }, () =>
+      shareFitness(provider, shared)
+    );
+
   return (
     <Stack>
+      <FitnessConnections connections={connections} hidden={hidden} onShare={share} />
       <Group justify="flex-end">
         <Button onClick={openModal} variant="light" disabled={loading || !!error}>
           New Workout
@@ -263,8 +321,21 @@ export default function MyWorkouts() {
             <Text c="dimmed" size="sm">Showing your latest {LIMIT} workouts only.</Text>
           )}
           <MyStats workouts={workouts} />
-          <MyPastWorkouts workouts={workouts} onDelete={handleDelete} />
+          <MyPastWorkouts workouts={workouts} onDelete={handleDelete} onHide={setToHide} />
         </>
+      )}
+      {toHide && (
+        <ConfirmDialog
+          title="Remove from Blades?"
+          confirmLabel="Remove from Blades"
+          color="blue"
+          onConfirm={() => handleHide(toHide)}
+          onClose={() => setToHide(null)}
+        >
+          {sportLabel(toHide)} on {formatPlainDate(toHide.date)} disappears for you, and for your squad
+          and coaches if you share it. It stays in {sourceName(toHide)}. You can restore it under Hidden
+          workouts.
+        </ConfirmDialog>
       )}
     </Stack>
   );

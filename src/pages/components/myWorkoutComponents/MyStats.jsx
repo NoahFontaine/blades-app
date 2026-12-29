@@ -1,6 +1,7 @@
 import { Card, Title, Group, Text, SimpleGrid, Badge, Stack } from "@mantine/core";
 import { useMemo } from "react";
 import { parsePlainDate } from "../../../lib/dates";
+import { sourceName } from "../../../lib/workouts";
 import {
   BarChart,
   Bar,
@@ -53,6 +54,7 @@ export default function MyStats({ workouts }) {
     hoursPerIntensity,
     hoursPerIntensityWeek,
     totalHours,
+    totalHoursThisWeek,
     totalDistanceM,
     totalDistanceMWeek,
     avgDistancePerWeek,
@@ -78,6 +80,7 @@ export default function MyStats({ workouts }) {
     const intensityDistanceMeters = Object.fromEntries(INTENSITY_ORDER.map(i => [i, 0]));
 
     let totalMinutes = 0;
+    let totalMinutesWeek = 0;
     let totalDistanceM = 0;
     let totalDistanceMWeek = 0;
     let workoutCount = 0;
@@ -109,6 +112,7 @@ export default function MyStats({ workouts }) {
 
         if (d >= startOfWeek && d < endOfWeek) {
           weeklyWorkoutsCount++;
+          totalMinutesWeek += mins;
         }
 
         if (sportKey) {
@@ -236,6 +240,7 @@ export default function MyStats({ workouts }) {
       hoursPerIntensity: toHoursArray(intensityMinutesOverall),
       hoursPerIntensityWeek: toHoursArray(intensityMinutesWeek),
       totalHours: +(totalMinutes / 60).toFixed(2),
+      totalHoursThisWeek: +(totalMinutesWeek / 60).toFixed(2), // also those without an intensity
       totalDistanceM,
       totalDistanceMWeek,
       avgDistancePerWeek,
@@ -253,9 +258,7 @@ export default function MyStats({ workouts }) {
   const formatDistance = (m) =>
     m >= 1000 ? `${(m / 1000).toFixed(2)} km` : `${m} m`;
 
-  const totalHoursThisWeek = +hoursPerIntensityWeek
-    .reduce((sum, row) => sum + (row.hours || 0), 0)
-    .toFixed(2);
+  const hasSynced = workouts?.some(sourceName);
 
   return (
     <Stack>
@@ -313,6 +316,12 @@ export default function MyStats({ workouts }) {
           </div>
         )}
       </Card>
+
+      {hasSynced && (
+        <Text size="xs" c="dimmed">
+          Synced workouts have no intensity, so they aren't in the intensity charts and percentages.
+        </Text>
+      )}
 
       {/* Three-column analytics layout (md+). On small screens stacks vertically */}
       <SimpleGrid cols={{ base: 4, md: 4 }} spacing="lg">

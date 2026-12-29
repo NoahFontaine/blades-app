@@ -1,6 +1,7 @@
 import { Card, Title, Group, Text, SimpleGrid, Badge, Stack, Divider } from "@mantine/core";
 import { useMemo } from "react";
 import { parsePlainDate } from "../../../lib/dates";
+import { sourceName } from "../../../lib/workouts";
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Legend, LineChart, Line, Cell } from "recharts";
 
 const INTENSITY_ORDER = ["Very Low", "Low", "Medium", "High", "Very High"]; // match MyStats ordering
@@ -177,7 +178,7 @@ export default function TeamStats({ workouts }) {
 						<Stat label="Members" value={memberCount} />
 						<Stat label="Hours / Member (Range)" value={""} suffix={""} />
 				</SimpleGrid>
-				<Text size="xs" c="dimmed" mt={6}>Stacked charts below show composition by intensity and sport.</Text>
+				<Text size="xs" c="dimmed" mt={6}>Stacked charts below show composition by intensity and sport.{workouts.some(sourceName) && " Synced workouts have no intensity, so they are only in the sport chart."}</Text>
 			</Card>
 
 			<SimpleGrid cols={{ base: 1, md: 2 }} spacing="lg">

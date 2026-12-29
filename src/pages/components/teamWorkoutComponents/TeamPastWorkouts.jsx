@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { Card, Title, Text, Group, Badge, Stack, Loader } from "@mantine/core";
 import { sortByDateDesc } from "../../../lib/dates";
+import { sourceName, sportLabel } from "../../../lib/workouts";
 
 // Sport meta (emoji + color)
 const SPORT_META = {
@@ -77,6 +78,7 @@ export default function TeamPastWorkouts({ workouts = [], label, loading = false
             const sportKey = SPORT_META[w.sport] ? w.sport : 'OTHER';
             const { icon, color } = SPORT_META[sportKey];
             const dLabel = formatDistance(w.distance);
+            const source = sourceName(w);
             const durLabel = formatDuration(w.duration);
             return (
               <Card
@@ -107,7 +109,8 @@ export default function TeamPastWorkouts({ workouts = [], label, loading = false
                   </div>
                   <Stack gap={4} style={{ flex: 1 }}>
                     <Group gap={8} wrap="wrap" align="center">
-                      <Text fw={600} size="sm">{sportKey}</Text>
+                      <Text fw={600} size="sm">{source ? sportLabel(w) : sportKey}</Text>
+                      {source && <Badge size="xs" variant="outline" color="gray" radius="sm">{source}</Badge>}
                       {w.type && <Badge size="xs" variant="light" color="indigo" radius="sm">{w.type}</Badge>}
                       {w.intensity && <Badge size="xs" variant="filled" color="gray" radius="sm">{w.intensity}</Badge>}
                     </Group>
