@@ -1,12 +1,27 @@
-# React + Vite
+# Blades app
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+The PCBC Blades rowing club app: React, Vite and Mantine, with Firebase sign-in. It talks to BladeAPI.
 
-Currently, two official plugins are available:
+## Run it
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+1. `npm install`
+2. Copy `.env.example` to `.env` and fill it in.
+3. `npm run dev`
 
-## Expanding the ESLint configuration
+Checks: `npm run lint`, `npm run build`, `npm test`.
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+## Sign-in setup
+
+In the Firebase console, under Authentication:
+- Enable the Google, Microsoft and Email/Password providers. Microsoft needs a client ID and secret from an Azure app
+  registration that accepts work, school and personal accounts.
+- Add the app's address to the authorized domains.
+
+Leave `VITE_FIREBASE_AUTH_EMULATOR_URL` unset on Render.
+
+## Where things are
+
+- `src/api/`: the only place that calls BladeAPI. It adds the Firebase token to every request.
+- `src/Auth.jsx`, `src/Profile.jsx`: the Firebase user, and the Blades profile (squad and role).
+- `src/Gates.jsx`: decides who can open a page.
+- `src/lib/dates.js`: workout dates are plain `YYYY-MM-DD` days. Use these helpers, not `new Date(text)`.
