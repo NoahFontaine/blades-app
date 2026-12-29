@@ -24,4 +24,6 @@ Leave `VITE_FIREBASE_AUTH_EMULATOR_URL` unset on Render.
 - `src/api/`: the only place that calls BladeAPI. It adds the Firebase token to every request.
 - `src/Auth.jsx`, `src/Profile.jsx`: the Firebase user, and the Blades profile (squad and role).
 - `src/Gates.jsx`: decides who can open a page.
+- `src/pages/components/calendar/`: the parts of the calendar. `src/lib/ics.js` reads .ics files.
+- `src/lib/calendarCallback.js`: takes the code from Google or Outlook out of the address bar before the app starts.
 - `src/lib/dates.js`: workout dates are plain `YYYY-MM-DD` days. Use these helpers, not `new Date(text)`.
