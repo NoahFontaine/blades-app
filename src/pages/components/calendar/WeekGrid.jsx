@@ -218,6 +218,7 @@ export default function WeekGrid({ days, events, myId, selectedDate, onSelectDay
                           style={{
                             fontWeight: 600,
                             lineHeight: 1.1,
+                            flexShrink: 0, // the name matters more than the time in a small block
                             textOverflow: "ellipsis",
                             overflow: "hidden",
                             whiteSpace: "nowrap",
@@ -225,7 +226,7 @@ export default function WeekGrid({ days, events, myId, selectedDate, onSelectDay
                         >
                           {title}
                         </span>
-                        <span style={{ opacity: 0.85 }}>{describeTime(event)}</span>
+                        <span style={{ opacity: 0.85, whiteSpace: "nowrap" }}>{describeTime(event)}</span>
                       </div>
                     </Tooltip>
                   );
