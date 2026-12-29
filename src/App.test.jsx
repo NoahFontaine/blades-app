@@ -1,6 +1,6 @@
 import { StrictMode } from "react";
 import { MantineProvider } from "@mantine/core";
-import { Notifications } from "@mantine/notifications";
+import { Notifications, notifications } from "@mantine/notifications";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as firebaseAuth from "firebase/auth";
@@ -33,6 +33,9 @@ vi.mock("firebase/auth", () => {
       return () => fake.listeners.delete(listener);
     },
     getRedirectResult: vi.fn(),
+    browserLocalPersistence: "local",
+    browserSessionPersistence: "session",
+    setPersistence: vi.fn(),
     signInWithPopup: vi.fn(),
     signInWithRedirect: vi.fn(),
     createUserWithEmailAndPassword: vi.fn(),
@@ -51,12 +54,15 @@ const fbUser = (over) => ({
   emailVerified: true,
   photoURL: null,
   getIdToken: vi.fn(async () => "token"),
+  getIdTokenResult: vi.fn(async () => ({ claims: { email_verified: true } })),
+  reload: vi.fn(async () => {}),
   ...over,
 });
 const profile = (over) => ({
   id: "1",
   name: "Sam Rower",
   email: "sam@example.com",
+  email_verified: true,
   squad: "M1",
   role: "athlete",
   photo_url: null,
@@ -95,9 +101,12 @@ function open(path) {
 }
 
 beforeEach(() => {
+  notifications.cleanQueue(); // they are shared by the whole page, so also by all tests
+  notifications.clean();
   fake.auth.currentUser = null;
   sessionStorage.clear();
   firebaseAuth.getRedirectResult.mockResolvedValue(null);
+  firebaseAuth.setPersistence.mockResolvedValue();
   firebaseAuth.updateProfile.mockResolvedValue();
   firebaseAuth.sendEmailVerification.mockResolvedValue();
   api.putMe.mockResolvedValue(profile());
@@ -148,11 +157,46 @@ describe("login gating", () => {
     api.putMe.mockReturnValueOnce(new Promise((resolve) => (finishFirst = resolve)));
     open("/home");
     emit(fbUser());
+    await waitFor(() => expect(api.putMe).toHaveBeenCalledTimes(1));
     api.putMe.mockResolvedValueOnce(profile({ id: "2", name: "Alex Cox" }));
     emit(fbUser({ uid: "u2" }));
     expect(await screen.findByText(/Welcome, Alex/)).toBeInTheDocument();
     await act(async () => finishFirst(profile()));
     expect(screen.getByText(/Welcome, Alex/)).toBeInTheDocument();
+  });
+});
+
+describe("a verification the cached token doesn't know about", () => {
+  const stale = (over) =>
+    fbUser({ getIdTokenResult: vi.fn(async () => ({ claims: { email_verified: false } })), ...over });
+
+  it("refreshes the token before the profile is requested", async () => {
+    const user = stale();
+    open("/home");
+    emit(user);
+    await screen.findByText(/Welcome, Sam/);
+    expect(user.getIdToken).toHaveBeenCalledWith(true);
+    expect(user.getIdToken.mock.invocationCallOrder[0]).toBeLessThan(
+      api.putMe.mock.invocationCallOrder[0]
+    );
+  });
+
+  it("still lets the user in when that refresh fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    open("/home");
+    emit(stale({ getIdToken: vi.fn().mockRejectedValue(code("network-request-failed")) }));
+    expect(await screen.findByText(/Welcome, Sam/)).toBeInTheDocument();
+  });
+
+  it("doesn't bring back a user who signed out during the refresh", async () => {
+    let finish;
+    open("/home");
+    emit(stale({ getIdToken: vi.fn(() => new Promise((resolve) => (finish = resolve))) }));
+    await waitFor(() => expect(finish).toBeDefined());
+    emit(null);
+    await act(async () => finish("token"));
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    expect(api.putMe).not.toHaveBeenCalled();
   });
 });
 
@@ -200,6 +244,29 @@ describe("signing in", () => {
     sessionStorage.setItem("blades_redirect_provider", "Google");
     await openSignIn();
     expect(await screen.findByText(/Sign-in didn't complete/)).toBeInTheDocument();
+  });
+
+  it.each([
+    [true, "local"],
+    [false, "session"],
+  ])("Remember me = %s keeps the sign-in in %s storage", async (remember, storage) => {
+    await openSignIn();
+    if (!remember) await userEvent.click(screen.getByLabelText("Remember me"));
+    await userEvent.click(screen.getByRole("button", { name: "Continue with Google" }));
+    expect(firebaseAuth.setPersistence).toHaveBeenLastCalledWith(fake.auth, storage);
+    expect(firebaseAuth.setPersistence.mock.invocationCallOrder[0]).toBeLessThan(
+      firebaseAuth.signInWithPopup.mock.invocationCallOrder[0]
+    );
+  });
+
+  it("applies Remember me again after a redirect", async () => {
+    sessionStorage.setItem("blades_redirect_provider", "Google");
+    sessionStorage.setItem("blades_redirect_forget", "1");
+    firebaseAuth.getRedirectResult.mockResolvedValueOnce({ user: fbUser() });
+    open("/signin");
+    await waitFor(() =>
+      expect(firebaseAuth.setPersistence).toHaveBeenCalledWith(fake.auth, "session")
+    );
   });
 
   it("shows the mapped message for a bad password", async () => {
@@ -266,6 +333,65 @@ describe("workouts", () => {
     expect(api.deleteWorkout).toHaveBeenLastCalledWith("w1");
   });
 
+  async function fillForm({ hours, minutes, distance }) {
+    await userEvent.click(await screen.findByRole("button", { name: "New Workout" }));
+    const dialog = await screen.findByRole("dialog");
+    const pick = async (label, option) => {
+      await userEvent.click(within(dialog).getByRole("textbox", { name: label }));
+      await userEvent.click(await screen.findByRole("option", { name: option }));
+    };
+    await pick("Sport", "Rowing");
+    await pick("Workout Type", "Steady");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Medium" }));
+    if (distance) await userEvent.type(within(dialog).getByLabelText("Distance (m)"), distance);
+    const [hh, mm] = within(dialog).getAllByRole("spinbutton");
+    await userEvent.type(hh, hours);
+    await userEvent.type(mm, minutes);
+    await userEvent.type(within(dialog).getByLabelText("Date"), "2025-03-09{Enter}");
+    return dialog;
+  }
+
+  it("sends plain values, and the same client_id when a save is retried", async () => {
+    await openWorkouts();
+    const dialog = await fillForm({ hours: "01", minutes: "15", distance: "5000" });
+    const save = within(dialog).getByRole("button", { name: "Save" });
+
+    api.createWorkout.mockRejectedValueOnce(new ApiError("Lost the connection"));
+    await userEvent.click(save);
+    expect(await within(dialog).findByText(/Lost the connection/)).toBeInTheDocument();
+
+    api.createWorkout.mockResolvedValueOnce(workout({ date: "2025-03-09" }));
+    await userEvent.click(save);
+    expect(await screen.findByLabelText(/Delete Rowing workout/)).toBeInTheDocument();
+
+    const [[first], [second]] = api.createWorkout.mock.calls;
+    expect(second).toEqual({
+      date: "2025-03-09",
+      sport: "Rowing",
+      type: "Steady",
+      duration: 75,
+      intensity: "Medium",
+      distance: 5000,
+      notes: null,
+      client_id: first.client_id,
+    });
+    expect(first.client_id).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it("can't close the form while it is saving", async () => {
+    await openWorkouts();
+    const dialog = await fillForm({ hours: "00", minutes: "30" });
+    let finish;
+    api.createWorkout.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await userEvent.keyboard("{Escape}");
+    expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(api.createWorkout.mock.calls[0][0]).toMatchObject({ duration: 30, distance: null });
+    await act(async () => finish(workout()));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
   it.each([
     ["an athlete's squad", profile(), "squad"],
     ["everyone for a coach", profile({ role: "coach", squad: null }), "all"],
@@ -305,9 +431,89 @@ describe("squad and role", () => {
     );
   });
 
-  it("lets a coach promote a member but not change themselves", async () => {
+  it("changes the name", async () => {
+    api.patchMe.mockResolvedValue(profile({ name: "Samira Rower" }));
+    await openMenu(profile());
+    await userEvent.click(await screen.findByText("Profile"));
+    await userEvent.click(await screen.findByRole("button", { name: "Edit name" }));
+    const input = screen.getByRole("textbox", { name: "Name" });
+    expect(input).toHaveAttribute("maxlength", "100");
+    await userEvent.clear(input);
+    await userEvent.type(input, " Samira Rower {Enter}");
+    expect(await screen.findByText("Samira Rower")).toBeInTheDocument();
+    expect(api.patchMe).toHaveBeenCalledWith({ name: "Samira Rower" });
+  });
+
+  describe("email verification", () => {
+    async function openUnverified(user) {
+      api.putMe.mockResolvedValueOnce(profile({ email_verified: false }));
+      open("/workouts");
+      emit(user);
+      await userEvent.click(await screen.findByLabelText("Account menu"));
+      await userEvent.click(await screen.findByText("Profile"));
+      return screen.findByRole("button", { name: "I've verified it" });
+    }
+
+    it("sends the email again", async () => {
+      const user = fbUser({ emailVerified: false });
+      await openUnverified(user);
+      await userEvent.click(screen.getByRole("button", { name: "Send email again" }));
+      expect(await screen.findByText(/Verification email sent to sam@example.com/)).toBeInTheDocument();
+      expect(firebaseAuth.sendEmailVerification).toHaveBeenCalledWith(user);
+
+      firebaseAuth.sendEmailVerification.mockRejectedValueOnce(code("too-many-requests"));
+      await userEvent.click(screen.getByRole("button", { name: "Send email again" }));
+      expect(await screen.findByText(/Too many attempts/)).toBeInTheDocument();
+    });
+
+    it("picks up a verification, and a new coach role with it", async () => {
+      const user = fbUser({ emailVerified: false });
+      user.reload.mockImplementation(async () => (user.emailVerified = true));
+      const button = await openUnverified(user);
+      api.putMe.mockResolvedValueOnce(profile({ role: "coach" }));
+      await userEvent.click(button);
+      expect(await screen.findByText("Email verified.")).toBeInTheDocument();
+      expect(user.getIdToken).toHaveBeenCalledWith(true);
+      expect(screen.getByText("Coach")).toBeInTheDocument();
+      expect(screen.queryByText("Email not verified")).toBeNull();
+    });
+
+    it("says so when it isn't verified yet", async () => {
+      await userEvent.click(await openUnverified(fbUser({ emailVerified: false })));
+      expect(await screen.findByText("Not verified yet")).toBeInTheDocument();
+      expect(api.putMe).toHaveBeenCalledTimes(1);
+    });
+
+    it("doesn't claim success, or lose the page, when the profile refresh fails", async () => {
+      const user = fbUser({ emailVerified: false });
+      user.reload.mockImplementation(async () => (user.emailVerified = true));
+      const button = await openUnverified(user);
+      api.putMe.mockRejectedValueOnce(new ApiError("Server is asleep"));
+      await userEvent.click(button);
+      expect(await screen.findByText("Server is asleep")).toBeInTheDocument();
+      expect(screen.queryByText("Email verified.")).toBeNull();
+      expect(screen.getByRole("button", { name: "I've verified it" })).toBeEnabled();
+    });
+  });
+
+  it("warns a coach before promoting someone unverified", async () => {
     const me = profile({ role: "coach" });
-    const other = profile({ id: "2", name: "Alex Cox", email: null });
+    const other = profile({ id: "2", name: "Alex Cox", email: "alex@example.com", email_verified: false });
+    api.listUsers.mockResolvedValue([me, other]);
+    api.setUserRole.mockResolvedValue({ ...other, role: "coach" });
+    await openMenu(me);
+    await userEvent.click(await screen.findByText("Manage members"));
+    expect(await screen.findByText("Not verified")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Make coach" }));
+    expect(await screen.findByText(/Nobody has confirmed that alex@example.com/)).toBeInTheDocument();
+    expect(api.setUserRole).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Make coach anyway" }));
+    expect(await screen.findByRole("button", { name: "Remove coach" })).toBeInTheDocument();
+  });
+
+  it("lets a coach promote a verified member but not change themselves", async () => {
+    const me = profile({ role: "coach" });
+    const other = profile({ id: "2", name: "Alex Cox" });
     api.listUsers.mockResolvedValue([me, other]);
     api.setUserRole.mockResolvedValue({ ...other, role: "coach" });
     await openMenu(me);

@@ -16,6 +16,7 @@ import { DateInput, TimePicker } from "@mantine/dates";
 import { createWorkout, deleteWorkout } from "../../api";
 import { sortByDateDesc } from "../../lib/dates";
 import { notifyError } from "../../lib/notify";
+import { useClientId } from "../../lib/useClientId";
 import { squadColor } from "../../lib/squads";
 import { useProfile } from "../../profileContext";
 import LoadError from "./LoadError";
@@ -38,6 +39,7 @@ export default function MyWorkouts() {
   const [submitting, setSubmitting] = useState(false);
   const [saveError, setSaveError] = useState(null);
   const [notes, setNotes] = useState("");
+  const { clientIdFor, renewClientId } = useClientId();
 
   // Convert durationTime (string) -> minutes (number)
   const durationMinutes = (() => {
@@ -48,6 +50,7 @@ export default function MyWorkouts() {
   })();
 
   function closeModal() {
+    if (submitting) return;
     setOpened(false);
     setSaveError(null);
   }
@@ -56,7 +59,7 @@ export default function MyWorkouts() {
     setSubmitting(true);
     setSaveError(null);
     try {
-      const saved = await createWorkout({
+      const body = {
         date, // DateInput gives a plain YYYY-MM-DD string
         sport,
         type,
@@ -64,8 +67,10 @@ export default function MyWorkouts() {
         intensity,
         distance: distance === "" ? null : Number(distance),
         notes: notes.trim() || null,
-      });
-      setWorkouts((prev) => sortByDateDesc([saved, ...prev]));
+      };
+      const saved = await createWorkout({ ...body, client_id: clientIdFor(body) });
+      renewClientId();
+      setWorkouts((prev) => sortByDateDesc([saved, ...prev.filter((w) => w.id !== saved.id)]));
       setDistance("");
       setSport("");
       setType("");
@@ -73,7 +78,7 @@ export default function MyWorkouts() {
       setIntensity("");
       setDurationTime("");
       setNotes("");
-      closeModal();
+      setOpened(false);
     } catch (err) {
       setSaveError(err.message);
     } finally {
@@ -218,7 +223,7 @@ export default function MyWorkouts() {
             </Text>
           )}
           <Group justify="flex-end" gap="sm" mt="sm">
-            <Button variant="subtle" onClick={closeModal}>
+            <Button variant="subtle" disabled={submitting} onClick={closeModal}>
               Cancel
             </Button>
             <Button

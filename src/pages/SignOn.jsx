@@ -26,6 +26,7 @@ import {
   IconCheck,
 } from "@tabler/icons-react";
 import { useAuth } from "../authContext";
+import { NAME_MAX } from "../lib/names";
 import { notifyError, notifySuccess } from "../lib/notify";
 
 export default function SignOn() {
@@ -77,12 +78,17 @@ export default function SignOn() {
     }
   }
 
-  function handleSubmit({ name, email, password }) {
+  function handleSubmit({ name, email, password, remember }) {
     return run(async () => {
       if (mode === "signin") {
-        await signinWithEmail(email, password);
+        await signinWithEmail(email, password, remember);
       } else if (mode === "signup") {
-        const { verificationSent } = await signupWithEmail(name.trim(), email, password);
+        const { verificationSent } = await signupWithEmail(
+          name.trim(),
+          email,
+          password,
+          remember
+        );
         if (verificationSent) {
           notifySuccess(`Account created. We sent a verification link to ${email}.`);
         } else {
@@ -154,7 +160,7 @@ export default function SignOn() {
             leftSection={<IconBrandGoogle size={18} />}
             variant="outline"
             radius="md"
-            onClick={() => run(() => signinWith("Google"))}
+            onClick={() => run(() => signinWith("Google", form.values.remember))}
             fullWidth
           >
             Continue with Google
@@ -163,7 +169,7 @@ export default function SignOn() {
             leftSection={<IconBrandWindows size={18} />}
             variant="outline"
             radius="md"
-            onClick={() => run(() => signinWith("Microsoft"))}
+            onClick={() => run(() => signinWith("Microsoft", form.values.remember))}
             fullWidth
           >
             Continue with Microsoft
@@ -177,6 +183,7 @@ export default function SignOn() {
                 <TextInput
                   label="Full name"
                   placeholder="Your name"
+                  maxLength={NAME_MAX}
                   icon={<IconUser size={14} />}
                   {...form.getInputProps("name")}
                 />
@@ -200,19 +207,21 @@ export default function SignOn() {
                 />
               )}
 
-              {mode === "signin" && (
+              {mode !== "reset" && (
                 <Group justify="space-between" align="center">
                   <Checkbox
                     label="Remember me"
                     {...form.getInputProps("remember", { type: "checkbox" })}
                   />
-                  <Button
-                    variant="subtle"
-                    size="xs"
-                    onClick={() => changeMode("reset")}
-                  >
-                    Forgot password?
-                  </Button>
+                  {mode === "signin" && (
+                    <Button
+                      variant="subtle"
+                      size="xs"
+                      onClick={() => changeMode("reset")}
+                    >
+                      Forgot password?
+                    </Button>
+                  )}
                 </Group>
               )}
 

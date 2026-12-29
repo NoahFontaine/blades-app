@@ -2,7 +2,7 @@ import { createContext, useContext } from "react";
 
 export const ProfileContext = createContext(null);
 
-/** `{status: "loading" | "ready" | "error", profile, isCoach, error, retry, updateSquad}` */
+/** `{status: "loading" | "ready" | "error", profile, isCoach, error, retry, updateProfile, refreshProfile}` */
 export function useProfile() {
   return useContext(ProfileContext);
 }

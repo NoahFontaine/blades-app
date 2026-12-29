@@ -1,33 +1,51 @@
 import { useState } from "react";
-import { Avatar, Badge, Box, Button, Group, Modal, Text, rem } from "@mantine/core";
+import { Avatar, Badge, Box, Button, Group, Modal, Text, TextInput, rem } from "@mantine/core";
 import { useAuth } from "../../../authContext";
+import { NAME_MAX } from "../../../lib/names";
 import { notifyError, notifySuccess } from "../../../lib/notify";
 import { SQUADS, squadColor } from "../../../lib/squads";
 import { useProfile } from "../../../profileContext";
 
 export default function ProfileModal({ opened, onClose, initials }) {
-  const { user, signout, resendVerification, refreshVerification } = useAuth();
-  const { profile, isCoach, updateSquad } = useProfile();
+  const { signout, resendVerification, refreshVerification } = useAuth();
+  const { profile, isCoach, updateProfile, refreshProfile } = useProfile();
   const [saving, setSaving] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [newName, setNewName] = useState(null); // null while not editing
 
-  async function chooseSquad(squad) {
-    if (squad === profile.squad) return;
+  function close() {
+    if (saving || checking) return;
+    setNewName(null);
+    onClose();
+  }
+
+  async function save(changes, failure) {
     setSaving(true);
     try {
-      await updateSquad(squad);
+      await updateProfile(changes);
+      return true;
     } catch (err) {
-      notifyError("Couldn't save your squad", err);
+      notifyError(failure, err);
+      return false;
     } finally {
       setSaving(false);
     }
+  }
+
+  async function saveName(event) {
+    event.preventDefault();
+    if (await save({ name: newName.trim() }, "Couldn't save your name")) setNewName(null);
+  }
+
+  function chooseSquad(squad) {
+    if (squad !== profile.squad) save({ squad }, "Couldn't save your squad");
   }
 
   async function resend() {
     setChecking(true);
     try {
       await resendVerification();
-      notifySuccess(`Verification email sent to ${user.email}.`);
+      notifySuccess(`Verification email sent to ${profile.email}.`);
     } catch (err) {
       notifyError("Couldn't send the email", err);
     } finally {
@@ -38,8 +56,12 @@ export default function ProfileModal({ opened, onClose, initials }) {
   async function checkVerified() {
     setChecking(true);
     try {
-      if (await refreshVerification()) notifySuccess("Email verified.");
-      else notifyError("Not verified yet", { message: "Open the link in the email we sent you first." });
+      if (!(await refreshVerification())) {
+        notifyError("Not verified yet", { message: "Open the link in the email we sent you first." });
+        return;
+      }
+      await refreshProfile();
+      notifySuccess("Email verified.");
     } catch (err) {
       notifyError("Couldn't check your email status", err);
     } finally {
@@ -48,20 +70,47 @@ export default function ProfileModal({ opened, onClose, initials }) {
   }
 
   return (
-    <Modal opened={opened} onClose={onClose} title="Profile" centered radius="lg" size={580}>
+    <Modal opened={opened} onClose={close} title="Profile" centered radius="lg" size={580}>
       <Group align="center" mb="md" gap="sm" wrap="nowrap">
         <Avatar radius="xl" size={56} color="teal" style={{ fontSize: rem(20), fontWeight: 600 }}>
           {initials}
         </Avatar>
         <Box style={{ flex: 1 }}>
           <Group gap={8}>
-            <Text fw={600}>{profile.name || "No display name"}</Text>
+            {newName === null ? (
+              <>
+                <Text fw={600} style={{ overflowWrap: "anywhere" }}>{profile.name || "No display name"}</Text>
+                <Button size="compact-xs" variant="subtle" onClick={() => setNewName(profile.name || "")}>
+                  Edit name
+                </Button>
+              </>
+            ) : (
+              <form onSubmit={saveName}>
+                <Group gap={6}>
+                  <TextInput
+                    size="xs"
+                    aria-label="Name"
+                    maxLength={NAME_MAX}
+                    value={newName}
+                    onChange={(e) => setNewName(e.currentTarget.value)}
+                    disabled={saving}
+                    autoFocus
+                  />
+                  <Button size="compact-xs" type="submit" loading={saving} disabled={!newName.trim()}>
+                    Save
+                  </Button>
+                  <Button size="compact-xs" variant="subtle" disabled={saving} onClick={() => setNewName(null)}>
+                    Cancel
+                  </Button>
+                </Group>
+              </form>
+            )}
             <Badge size="sm" variant="light" color={isCoach ? "grape" : "gray"}>
               {isCoach ? "Coach" : "Athlete"}
             </Badge>
           </Group>
           <Text size="sm" c="dimmed">{profile.email || "No email"}</Text>
-          {user?.email && !user.emailVerified && (
+          {profile.email && !profile.email_verified && (
             <Group gap={6} mt={4}>
               <Text size="xs" c="orange">Email not verified</Text>
               <Button size="compact-xs" variant="subtle" disabled={checking} onClick={resend}>

@@ -8,10 +8,11 @@ const EMPTY = { uid: null, profile: null, error: null };
 export function ProfileProvider({ children }) {
   const { user } = useAuth();
   const [state, setState] = useState(EMPTY);
-  const requestedFor = useRef(null);
+  const current = useRef(null); // the latest load, as {uid}
 
   const load = useCallback(async (target) => {
-    requestedFor.current = target;
+    const thisLoad = { uid: target.uid };
+    current.current = thisLoad;
     const body = {};
     // Only for a new email account: on later logins it would overwrite a name the user edited.
     if (target.signupName) body.name = target.signupName;
@@ -22,38 +23,36 @@ export function ProfileProvider({ children }) {
     } catch (error) {
       next = { uid: target.uid, profile: null, error };
     }
-    if (requestedFor.current !== target) return; // signed out or switched account meanwhile
-    setState((prev) =>
-      // A failed refresh shouldn't take a working page away.
-      next.error && prev.uid === target.uid && prev.profile ? prev : next
-    );
+    if (current.current !== thisLoad) return; // signed out or switched account meanwhile
+    setState(next);
   }, []);
 
   useEffect(() => {
     if (!user) {
-      requestedFor.current = null;
+      current.current = null;
       setState(EMPTY);
-    } else if (requestedFor.current !== user) {
+    } else if (current.current?.uid !== user.uid) {
       // The check keeps StrictMode's second effect run from sending PUT /me twice.
       load(user);
     }
   }, [user, load]);
 
   const value = useMemo(() => {
-    const current = user && state.uid === user.uid ? state : EMPTY;
+    const replace = (profile) =>
+      setState((prev) => (prev.profile?.id === profile.id ? { ...prev, profile } : prev));
+    const shown = user && state.uid === user.uid ? state : EMPTY;
     return {
-      status: current.profile ? "ready" : current.error ? "error" : "loading",
-      profile: current.profile,
-      error: current.error,
-      isCoach: current.profile?.role === "coach",
+      status: shown.profile ? "ready" : shown.error ? "error" : "loading",
+      profile: shown.profile,
+      error: shown.error,
+      isCoach: shown.profile?.role === "coach",
       retry: () => {
         setState(EMPTY);
         return load(user);
       },
-      updateSquad: async (squad) => {
-        const profile = await patchMe({ squad });
-        setState((prev) => (prev.profile?.id === profile.id ? { ...prev, profile } : prev));
-      },
+      updateProfile: async (changes) => replace(await patchMe(changes)),
+      /** Asks the API to re-read the sign-in token. Rejects on failure, keeping the old profile. */
+      refreshProfile: async () => replace(await putMe({})),
     };
   }, [user, state, load]);
 
