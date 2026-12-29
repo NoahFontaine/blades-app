@@ -1,6 +1,6 @@
 import { MantineProvider } from "@mantine/core";
 import { Notifications, notifications } from "@mantine/notifications";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../../api";
@@ -442,6 +442,36 @@ describe("automatic sync", () => {
     expect(api.syncCalendar).toHaveBeenCalledTimes(2);
     await becomeVisible(20);
     expect(api.syncCalendar).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps an open calendar up to date, but not a hidden one", async () => {
+    const setTimer = vi.spyOn(globalThis, "setInterval");
+    const clearTimer = vi.spyOn(globalThis, "clearInterval");
+    api.listConnections.mockResolvedValue([google()]);
+    await show();
+    const FIVE_MINUTES = 5 * 60_000;
+    const index = setTimer.mock.calls.findIndex(([, delay]) => delay === FIVE_MINUTES);
+    const tick = async (minutesLater) => {
+      vi.spyOn(Date, "now").mockReturnValue(today.getTime() + 60_000 + minutesLater * 60_000);
+      await act(async () => setTimer.mock.calls[index][0]());
+    };
+    const loads = () => api.listEvents.mock.calls.length;
+
+    const atStart = loads();
+    await tick(5);
+    expect(loads()).toBe(atStart + 1);
+    expect(api.syncCalendar).toHaveBeenCalledTimes(1);
+    await tick(16);
+    expect(api.syncCalendar).toHaveBeenCalledTimes(2);
+
+    const beforeHiding = loads();
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    await tick(40);
+    expect(loads()).toBe(beforeHiding);
+    expect(api.syncCalendar).toHaveBeenCalledTimes(2);
+
+    cleanup();
+    expect(clearTimer).toHaveBeenCalledWith(setTimer.mock.results[index].value);
   });
 
   it("never overlaps a manual sync", async () => {

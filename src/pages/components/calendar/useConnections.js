@@ -5,12 +5,14 @@ import { goToSite } from "../../../lib/navigation";
 import { notifyError } from "../../../lib/notify";
 
 const SYNC_AGAIN_MS = 15 * 60 * 1000;
+const REFRESH_MS = 5 * 60 * 1000;
 
 const isHealthy = (c) => c.configured && c.connected && !c.needs_reconnect && PROVIDER_NAMES[c.provider];
 
 /**
  * The user's calendar connections. Healthy ones are synced when the calendar opens, and when the tab
- * becomes visible 15 minutes or more after that. `onEventsChanged` is called when events may have changed.
+ * is visible 15 minutes or more after that. While it stays visible, events are also reloaded every
+ * 5 minutes to show what the API synced or squad mates changed. `onEventsChanged` is called when events may have changed.
  */
 export function useConnections(onEventsChanged) {
   const [connections, setConnections] = useState([]);
@@ -71,16 +73,23 @@ export function useConnections(onEventsChanged) {
   useEffect(() => {
     mounted.current = true;
     open();
+    const isVisible = () => document.visibilityState === "visible";
     function onVisible() {
       const due = Date.now() - lastAutoSync.current >= SYNC_AGAIN_MS;
-      if (document.visibilityState === "visible" && due) open();
+      if (isVisible() && due) open();
     }
     document.addEventListener("visibilitychange", onVisible);
+    const timer = setInterval(() => {
+      if (!isVisible()) return;
+      onEventsChanged();
+      onVisible();
+    }, REFRESH_MS);
     return () => {
       mounted.current = false;
+      clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [open]);
+  }, [open, onEventsChanged]);
 
   async function run(provider, action, work) {
     acting.current = true;
