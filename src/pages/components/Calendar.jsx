@@ -125,6 +125,36 @@ function icsDateToJs(v) {
   return new Date(Date.UTC(y, m, d, hh, mm, ss));
 }
 
+// Overlap layout
+function layoutDayEvents(timedEvents, day) {
+  const eventsForDay = timedEvents
+    .filter((e) => sameDay(e.start, day))
+    .sort((a, b) => a.start - b.start);
+  const lanes = [];
+  eventsForDay.forEach((ev) => {
+    let placed = false;
+    for (const lane of lanes) {
+      if (lane[lane.length - 1].end <= ev.start) {
+        lane.push(ev);
+        placed = true;
+        break;
+      }
+    }
+    if (!placed) lanes.push([ev]);
+  });
+  const positioned = [];
+  lanes.forEach((lane, laneIdx) =>
+    lane.forEach((ev) =>
+      positioned.push({
+        ev,
+        laneIdx,
+        laneCount: lanes.length,
+      })
+    )
+  );
+  return positioned;
+}
+
 // ---------- Component ----------
 export default function TeamScheduleCalendar({ userEmail, user }) {
   const theme = useMantineTheme();
@@ -463,39 +493,9 @@ export default function TeamScheduleCalendar({ userEmail, user }) {
     [weekEvents]
   );
 
-  // Overlap layout
-  function layoutDayEvents(day) {
-    const eventsForDay = timedEvents
-      .filter((e) => sameDay(e.start, day))
-      .sort((a, b) => a.start - b.start);
-    const lanes = [];
-    eventsForDay.forEach((ev) => {
-      let placed = false;
-      for (const lane of lanes) {
-        if (lane[lane.length - 1].end <= ev.start) {
-          lane.push(ev);
-          placed = true;
-          break;
-        }
-      }
-      if (!placed) lanes.push([ev]);
-    });
-    const positioned = [];
-    lanes.forEach((lane, laneIdx) =>
-      lane.forEach((ev) =>
-        positioned.push({
-          ev,
-          laneIdx,
-          laneCount: lanes.length,
-        })
-      )
-    );
-    return positioned;
-  }
-
   const dayEventLayouts = useMemo(() => {
     const obj = {};
-    weekDays.forEach((d, i) => (obj[i] = layoutDayEvents(d)));
+    weekDays.forEach((d, i) => (obj[i] = layoutDayEvents(timedEvents, d)));
     return obj;
   }, [weekDays, timedEvents]);
 
