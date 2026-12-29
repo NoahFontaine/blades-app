@@ -5,11 +5,8 @@ export const sourceName = ({ source }) =>
   Object.hasOwn(FITNESS_NAMES, source ?? "") ? FITNESS_NAMES[source] : null;
 
 /** The sport, or the tracker's own name for an activity that isn't one of the app's sports. */
-export function sportLabel({ sport, activity_name }) {
-  if (sport !== "OTHER" || !activity_name) return sport || "Other";
-  const name = activity_name.replaceAll("_", " ");
-  return name.charAt(0).toUpperCase() + name.slice(1);
-}
+export const sportLabel = ({ sport, activity_name }) =>
+  (sport === "OTHER" && activity_name) || sport || "Other";
 
 /** Ids of one user's workouts that may have been both entered and synced: same date and sport. */
 export function possibleDuplicates(workouts) {

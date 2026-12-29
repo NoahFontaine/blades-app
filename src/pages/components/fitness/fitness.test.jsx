@@ -36,7 +36,7 @@ const synced = (over) =>
     id: "s1",
     date: "2025-03-02",
     sport: "OTHER",
-    activity_name: "yoga",
+    activity_name: "Yoga",
     type: null,
     intensity: null,
     distance: null,
@@ -135,7 +135,7 @@ describe("the panel", () => {
     await show();
     expect(screen.getByText("Yoga")).toBeInTheDocument();
     expect(panel().getByText("Syncing…")).toBeInTheDocument();
-    api.listWorkouts.mockResolvedValue([synced({ id: "s2", activity_name: "boxing" })]);
+    api.listWorkouts.mockResolvedValue([synced({ id: "s2", activity_name: "Boxing" })]);
     await act(async () => sync.resolve(whoop()));
     expect(screen.getByText("Boxing")).toBeInTheDocument();
     expect(screen.queryByText("Yoga")).toBeNull();
@@ -296,7 +296,7 @@ describe("synced workouts", () => {
 });
 
 describe("removing a synced workout", () => {
-  const hiddenYoga = { id: "s1", provider: "whoop", date: "2025-03-02", sport: "OTHER", activity_name: "yoga", duration: 45 };
+  const hiddenYoga = { id: "s1", provider: "whoop", date: "2025-03-02", sport: "OTHER", activity_name: "Yoga", duration: 45 };
 
   it("asks first, then hides it at once, also while a sync comes in", async () => {
     await show();

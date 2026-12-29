@@ -10,8 +10,8 @@ it("names the source of synced workouts only", () => {
 });
 
 it.each([
-  [{ sport: "Rowing", activity_name: "rowing" }, "Rowing"],
-  [{ sport: "OTHER", activity_name: "functional_fitness" }, "Functional fitness"],
+  [{ sport: "Rowing", activity_name: "Erg" }, "Rowing"],
+  [{ sport: "OTHER", activity_name: "Functional fitness" }, "Functional fitness"],
   [{ sport: "OTHER", activity_name: null }, "OTHER"],
   [{ sport: null }, "Other"],
 ])("labels %o as %s", (input, label) => expect(sportLabel(input)).toBe(label));
